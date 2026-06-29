@@ -1,6 +1,6 @@
 ﻿# Something big
 
-AI-driven hiring platform for laid-off professionals. Built on FastAPI + Next.js + PostgreSQL. Ready for Insforge deployment.
+AI-driven hiring platform for professionals. Built on FastAPI + Next.js + PostgreSQL. Ready for Insforge deployment.
 
 ## What Was Built
 
