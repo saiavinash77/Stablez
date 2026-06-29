@@ -1,4 +1,4 @@
-﻿# Layoff Rescue Platform
+﻿# Something big
 
 AI-driven hiring platform for laid-off professionals. Built on FastAPI + Next.js + PostgreSQL. Ready for Insforge deployment.
 
