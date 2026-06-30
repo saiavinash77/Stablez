@@ -82,6 +82,26 @@ class CandidateProfileUpdate(BaseModel):
     resume_url: Optional[str] = None
     interview_ready: Optional[bool] = None
 
+
+# ---------- Onboarding Chat ----------
+
+class OnboardingStartResponse(BaseModel):
+    conversation_id: uuid.UUID
+    ai_message: str
+
+class OnboardingMessageRequest(BaseModel):
+    conversation_id: uuid.UUID
+    message: str = Field(..., min_length=1, max_length=5000)
+
+class OnboardingMessageResponse(BaseModel):
+    ai_message: str
+    extracted_data: Dict[str, Any] = {}
+    is_complete: bool = False
+    summary: Optional[Dict[str, Any]] = None
+
+class OnboardingConfirmRequest(BaseModel):
+    conversation_id: uuid.UUID
+
 class CandidateProfileOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -97,6 +117,11 @@ class CandidateProfileOut(BaseModel):
     interview_ready: bool
     overall_score: Optional[float]
     agent_type: Optional[str]
+    layoff_reason: Optional[str] = None
+    desired_role: Optional[str] = None
+    linkedin_url: Optional[str] = None
+    github_url: Optional[str] = None
+    portfolio_url: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

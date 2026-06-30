@@ -119,6 +119,14 @@ class CandidateProfile(Base):
     # Agent assignment
     agent_type = Column(SAEnum(AgentType, name="agent_type"), nullable=True)
 
+    # Onboarding chat fields
+    layoff_reason = Column(Text, nullable=True)
+    desired_role = Column(String(300), nullable=True)
+    linkedin_url = Column(String(500), nullable=True)
+    github_url = Column(String(500), nullable=True)
+    portfolio_url = Column(String(500), nullable=True)
+    onboarding_context = Column(JSONB, nullable=True)  # Full conversation context for AI agent/interview
+
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -313,6 +321,27 @@ class Message(Base):
         Index("ix_messages_sender_id", "sender_id"),
         Index("ix_messages_receiver_id", "receiver_id"),
         Index("ix_messages_conversation", "sender_id", "receiver_id", "created_at"),
+    )
+
+
+# ---------- Onboarding Conversation ----------
+
+class OnboardingConversation(Base):
+    __tablename__ = "onboarding_conversations"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    candidate_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    messages = Column(JSONB, nullable=False, default=list)  # [{role, content, timestamp}]
+    extracted_data = Column(JSONB, nullable=False, default=dict)  # Structured data extracted so far
+    is_complete = Column(Boolean, nullable=False, default=False)
+
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    candidate = relationship("User", foreign_keys=[candidate_id])
+
+    __table_args__ = (
+        Index("ix_onboarding_conversations_candidate_id", "candidate_id"),
     )
 
 

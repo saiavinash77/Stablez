@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 
 from app.db.session import engine
 from app.models import interview_system as models
-from app.routers import auth, candidates, interviews, recruiters, agents, jobs, storage
+from app.routers import auth, candidates, interviews, recruiters, agents, jobs, storage, onboarding_chat
 
 
 @asynccontextmanager
@@ -43,6 +43,7 @@ app.include_router(recruiters.router, prefix="/api/recruiters", tags=["recruiter
 app.include_router(agents.router, prefix="/api/agents", tags=["agents"])
 app.include_router(jobs.router, prefix="/api/jobs", tags=["jobs"])
 app.include_router(storage.router, prefix="/api/storage", tags=["storage"])
+app.include_router(onboarding_chat.router, prefix="/api/onboarding", tags=["onboarding"])
 
 
 @app.get("/health")

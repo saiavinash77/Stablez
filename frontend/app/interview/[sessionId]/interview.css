@@ -1,0 +1,527 @@
+/* ===== Voice Interview — Dark immersive UI ===== */
+
+.vi-page {
+  min-height: 100vh;
+  background: #0a0a0a;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+/* --- Header --- */
+.vi-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 24px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+  z-index: 10;
+}
+
+.vi-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vi-logo-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f59e0b, #ef4444);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.4);
+}
+
+.vi-header-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.vi-header-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.vi-timer {
+  font-size: 14px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.vi-question-badge {
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* --- Main content area --- */
+.vi-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  position: relative;
+  gap: 32px;
+}
+
+/* --- AI Orb --- */
+.vi-orb-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vi-orb {
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #2a1a4e, #1a1a2e 50%, #0f0f1a);
+  box-shadow:
+    0 0 40px rgba(139, 92, 246, 0.2),
+    0 0 80px rgba(139, 92, 246, 0.1),
+    inset 0 0 30px rgba(139, 92, 246, 0.15);
+  transition: all 0.3s ease;
+  position: relative;
+}
+
+.vi-orb::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(139, 92, 246, 0.4),
+    rgba(245, 158, 11, 0.3),
+    rgba(139, 92, 246, 0.1),
+    rgba(245, 158, 11, 0.3),
+    rgba(139, 92, 246, 0.4)
+  );
+  z-index: -1;
+  animation: orbRotate 6s linear infinite;
+}
+
+@keyframes orbRotate {
+  to { transform: rotate(360deg); }
+}
+
+.vi-orb.vi-orb-speaking {
+  animation: orbSpeak 0.8s ease-in-out infinite;
+  box-shadow:
+    0 0 60px rgba(139, 92, 246, 0.4),
+    0 0 120px rgba(139, 92, 246, 0.2),
+    inset 0 0 40px rgba(139, 92, 246, 0.3);
+}
+
+@keyframes orbSpeak {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.vi-orb.vi-orb-listening {
+  box-shadow:
+    0 0 60px rgba(245, 158, 11, 0.4),
+    0 0 120px rgba(245, 158, 11, 0.2),
+    inset 0 0 40px rgba(245, 158, 11, 0.3);
+}
+
+.vi-orb.vi-orb-listening::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(245, 158, 11, 0.6),
+    rgba(239, 68, 68, 0.3),
+    rgba(245, 158, 11, 0.1),
+    rgba(239, 68, 68, 0.3),
+    rgba(245, 158, 11, 0.6)
+  );
+  animation: orbRotate 3s linear infinite;
+}
+
+.vi-orb.vi-orb-processing {
+  animation: orbProcess 1.5s ease-in-out infinite;
+  opacity: 0.7;
+}
+
+@keyframes orbProcess {
+  0%, 100% { transform: scale(0.95); opacity: 0.6; }
+  50% { transform: scale(1.05); opacity: 1; }
+}
+
+.vi-orb-label {
+  margin-top: 12px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.5);
+  text-align: center;
+  font-weight: 500;
+}
+
+/* --- Webcam --- */
+.vi-webcam-container {
+  position: fixed;
+  bottom: 140px;
+  right: 24px;
+  z-index: 20;
+}
+
+.vi-webcam {
+  width: 160px;
+  height: 120px;
+  border-radius: 16px;
+  object-fit: cover;
+  border: 2px solid rgba(255, 255, 255, 0.1);
+  background: #141420;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+}
+
+.vi-webcam-label {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.4);
+  text-align: center;
+  margin-top: 6px;
+}
+
+/* --- Transcript --- */
+.vi-transcript {
+  width: 100%;
+  max-width: 640px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 16px;
+  background: rgba(20, 20, 32, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
+}
+
+.vi-transcript::-webkit-scrollbar {
+  width: 4px;
+}
+
+.vi-transcript::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+}
+
+.vi-transcript-entry {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+  animation: msgFadeIn 0.3s ease;
+}
+
+.vi-transcript-entry:last-child {
+  margin-bottom: 0;
+}
+
+@keyframes msgFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.vi-transcript-label {
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+  min-width: 32px;
+}
+
+.vi-transcript-label-ai {
+  color: #8b5cf6;
+}
+
+.vi-transcript-label-you {
+  color: #f59e0b;
+}
+
+.vi-transcript-text {
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* --- Controls --- */
+.vi-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  padding-bottom: 24px;
+}
+
+.vi-mic-btn {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  border: none;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 4px 24px rgba(245, 158, 11, 0.3);
+}
+
+.vi-mic-btn:hover:not(:disabled) {
+  transform: scale(1.08);
+  box-shadow: 0 6px 32px rgba(245, 158, 11, 0.5);
+}
+
+.vi-mic-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.vi-mic-btn.vi-mic-recording {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  animation: micPulse 1s ease-in-out infinite;
+  box-shadow: 0 4px 24px rgba(239, 68, 68, 0.4);
+}
+
+@keyframes micPulse {
+  0%, 100% { box-shadow: 0 4px 24px rgba(239, 68, 68, 0.4); }
+  50% { box-shadow: 0 4px 40px rgba(239, 68, 68, 0.7); }
+}
+
+.vi-mic-label {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.4);
+  font-weight: 500;
+}
+
+/* --- Proctoring overlay --- */
+.vi-proctor-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 10px 24px;
+  background: rgba(10, 10, 10, 0.9);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.4);
+  z-index: 30;
+}
+
+.vi-proctor-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vi-proctor-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+}
+
+.vi-proctor-dot.vi-proctor-warn {
+  background: #ef4444;
+  animation: proctorBlink 0.5s ease infinite;
+}
+
+@keyframes proctorBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* --- Proctor warning modal --- */
+.vi-proctor-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.vi-proctor-modal-card {
+  background: #1a1a2e;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 20px;
+  padding: 32px;
+  max-width: 400px;
+  text-align: center;
+}
+
+.vi-proctor-modal-icon {
+  font-size: 48px;
+  margin-bottom: 16px;
+}
+
+.vi-proctor-modal-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0 0 8px;
+  color: #fca5a5;
+}
+
+.vi-proctor-modal-text {
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.6);
+  line-height: 1.5;
+  margin: 0 0 20px;
+}
+
+.vi-proctor-modal-btn {
+  padding: 10px 28px;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+/* --- Error --- */
+.vi-error {
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #fca5a5;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  max-width: 500px;
+  text-align: center;
+}
+
+/* --- Loading screen --- */
+.vi-loading {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.vi-loading p {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 15px;
+}
+
+.vi-loading-orb {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #2a1a4e, #1a1a2e);
+  animation: orbPulseLoad 2s ease-in-out infinite;
+}
+
+@keyframes orbPulseLoad {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 20px rgba(139, 92, 246, 0.3);
+  }
+  50% {
+    transform: scale(1.15);
+    box-shadow: 0 0 40px rgba(139, 92, 246, 0.6);
+  }
+}
+
+/* --- Complete screen --- */
+.vi-complete {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px;
+  text-align: center;
+}
+
+.vi-complete-icon {
+  font-size: 64px;
+}
+
+.vi-complete h2 {
+  font-size: 24px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.vi-complete p {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 15px;
+  max-width: 400px;
+  margin: 0;
+}
+
+.vi-complete-btn {
+  margin-top: 12px;
+  padding: 12px 32px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.2s;
+}
+
+.vi-complete-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 20px rgba(245, 158, 11, 0.4);
+}
+
+/* --- Responsive --- */
+@media (max-width: 768px) {
+  .vi-webcam-container {
+    bottom: 100px;
+    right: 12px;
+  }
+
+  .vi-webcam {
+    width: 120px;
+    height: 90px;
+  }
+
+  .vi-orb {
+    width: 110px;
+    height: 110px;
+  }
+
+  .vi-transcript {
+    max-height: 150px;
+  }
+
+  .vi-proctor-bar {
+    gap: 12px;
+    font-size: 11px;
+  }
+}

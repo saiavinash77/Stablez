@@ -1,98 +1,95 @@
-﻿# Layoff Rescue Platform
+# Stablez
 
-AI-driven hiring platform for laid-off professionals. Built on FastAPI + Next.js + PostgreSQL. Ready for Insforge deployment.
+Stablez is a modern, high-velocity talent assessment and hiring platform built on FastAPI, Next.js, and PostgreSQL. It streamlines the recruitment lifecycle by replacing traditional application forms with interactive conversational onboarding, real-time voice-to-voice interviews, and automated performance analytics.
 
-## What Was Built
+---
 
-### Backend (FastAPI)
-| File | Purpose |
-|------|---------|
-| `app/main.py` | FastAPI app entry with all routers mounted |
-| `app/core/config.py` | Settings from environment variables |
-| `app/core/deps.py` | JWT auth + role-based access control |
-| `app/db/session.py` | SQLAlchemy engine + session factory |
-| `app/models/interview_system.py` | 10 ORM models (User, Candidate, Recruiter, Interview, etc.) |
-| `app/schemas/interview_system.py` | Pydantic request/response schemas |
-| `app/services/ai_interview.py` | **AI Interview Engine** â€” NVIDIA NIM prompts for question generation, scoring, summary, coding eval, agent chat |
-| `app/routers/auth.py` | Register, login, JWT token generation |
-| `app/routers/candidates.py` | Onboarding, profile, dashboard |
-| `app/routers/interviews.py` | Start interview, submit answer, scorecard, recruiter invite |
-| `app/routers/recruiters.py` | Search, shortlist, analytics, job postings |
-| `app/routers/agents.py` | AI career coach chat + upskilling recommendations |
-| `app/routers/jobs.py` | Public job listings + recruiter CRUD |
-| `migrations/002_interview_system_schema.sql` | Full PostgreSQL schema with indexes, triggers, enums |
+## 🌟 Core Features
 
-### Frontend (Next.js 14 + Tailwind)
-| File | Purpose |
-|------|---------|
-| `app/page.tsx` | Landing page with hero + how it works |
-| `app/register/page.tsx` | Account creation (candidate or recruiter) |
-| `app/login/page.tsx` | Login with JWT storage |
-| `app/candidate/onboarding/page.tsx` | 5-step multi-form onboarding |
-| `app/candidate/dashboard/page.tsx` | Stats, interview history, quick actions |
-| `app/interview/[sessionId]/page.tsx` | **Live AI Interview** â€” question display, answer input, progress bar |
-| `app/scorecard/[sessionId]/page.tsx` | Scorecard with radar chart, strengths/weaknesses, transcript |
-| `app/recruiter/onboarding/page.tsx` | Recruiter company profile |
-| `app/recruiter/dashboard/page.tsx` | Search, shortlist, analytics, send interview invites |
-| `lib/api.ts` | Typed API client for all backend endpoints |
+### 1. Conversational AI Onboarding
+- **Interactive Chat**: An AI-guided onboarding experience powered by **NVIDIA NIM** to gather candidate experience, skills, and target roles in a conversational manner.
+- **Dynamic Context Extraction**: Automatically structures and saves candidate profiles including education, experience, and projects.
 
-## How to Run Locally
+### 2. Immersive Voice Interviews
+- **Pulsing AI Orb**: A dynamic, animated audio waveform interface representing the AI interviewer.
+- **Voice-to-Voice Q&A**: Uses **Deepgram Nova-2** for real-time speech-to-text transcription and **ElevenLabs** for conversational text-to-speech audio synthesis.
 
-### 1. Database
+### 3. Active Proctoring
+- **Tab & Focus Tracking**: Monitors browser tab switches and window blurs.
+- **Clipboard Protection**: Blocks pasting content to ensure authentic assessment.
+- **Webcam Integration**: Captures picture-in-picture video streams.
+
+### 4. Interactive Performance Scorecards
+- **Metrics Visualization**: Renders scores for technical dimensions using a responsive **Recharts Radar Chart**.
+- **Calculated Metadata**: Displays session duration and question counters.
+- **Full Transcripts**: Time-marked conversational bubbles showing the verbatim dialogue.
+
+### 5. Recruiter Candidate Hub
+- **Detailed Profiles**: Recruiter views displaying candidate experience, skills, and past performance.
+- **Pipeline Actions**: Ability to shortlist candidates or send interview invites.
+
+---
+
+## 🛠️ Technology Stack
+
+- **Frontend**: Next.js 14, React 18, Recharts, TailwindCSS.
+- **Backend**: FastAPI, SQLAlchemy ORM, PostgreSQL.
+- **AI & Voice Integration**:
+  - **NVIDIA NIM** (Meta Llama-3.1-8b-instruct)
+  - **Deepgram Nova-2 API**
+  - **ElevenLabs TTS API**
+
+---
+
+## 🚀 Setup & Installation
+
+### 1. Database Setup
 ```bash
-# Create PostgreSQL database
-createdb layoff_rescue
+# Create the PostgreSQL database
+createdb stablez_db
 
-# Run migration
-psql -d layoff_rescue -f backend/migrations/002_interview_system_schema.sql
+# Apply base schemas
+psql -d stablez_db -f backend/migrations/002_interview_system_schema.sql
+
+# Apply onboarding and voice updates
+psql -d stablez_db -f backend/migrations/003_onboarding_chat.sql
 ```
 
-### 2. Backend
+### 2. Environment Configuration
+Create a `.env` file in the `backend/` directory:
+```env
+APP_NAME="Stablez"
+DEBUG=true
+DATABASE_URL="postgresql://username:password@localhost:5432/stablez_db"
+SECRET_KEY="your-jwt-signing-secret"
+ALGORITHM="HS256"
+
+# NVIDIA NIM Settings
+NVIDIA_NIM_API_KEY="your-nvidia-nim-key"
+NVIDIA_NIM_MODEL="meta/llama-3.1-8b-instruct"
+NVIDIA_NIM_BASE_URL="https://integrate.api.nvidia.com/v1"
+AI_DEMO_MODE=false
+
+# Deepgram & ElevenLabs API Settings
+DEEPGRAM_API_KEY="your-deepgram-api-key"
+ELEVENLABS_API_KEY="your-elevenlabs-api-key"
+ELEVENLABS_VOICE_ID="21m00Tcm4TlvDq8ikWAM"
+```
+
+### 3. Running the Backend
 ```bash
 cd backend
 python -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 
-# Copy .env and fill in your values
-cp ../.env.example .env
-
-# Run
 uvicorn app.main:app --reload --port 8000
 ```
 
-### 3. Frontend
+### 4. Running the Frontend
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-
-## What I Need From You (End of Day)
-
-1. **Database URL** â€” Your Insforge PostgreSQL connection string (or local DB URL)
-2. **NVIDIA NIM API Key** â€” Your NVIDIA API key, or an Insforge-routed NIM gateway key if configured
-3. **Storage Credentials** â€” Insforge Storage or AWS S3 credentials for resume uploads
-4. **Domain** â€” What domain will you deploy on? (for CORS and auth callbacks)
-5. **Team Assignment** â€” Which friend handles backend vs frontend vs DevOps?
-
-## Next Steps (To Build Tomorrow)
-
-- [ ] File upload integration (presigned URLs for resume/layoff proof)
-- [ ] Email notifications (Resend API for interview invites)
-- [ ] Monaco Editor integration for coding interviews
-- [ ] Judge0 API for code execution (optional for MVP)
-- [ ] Community feed (Phase 4)
-- [ ] Payment integration (Stripe â€” Phase 5)
-
-## Architecture Summary
-
-```
-Candidate â†’ Onboarding â†’ AI Interview â†’ Scorecard â†’ Agent Chat â†’ Recruiter Shortlist â†’ Job Offer
-
-Stack: FastAPI + SQLAlchemy + PostgreSQL + Next.js + Tailwind + NVIDIA NIM
-Auth: JWT tokens (can swap to Insforge Auth with same interface)
-Storage: Presigned URL pattern (S3 or Insforge Storage)
-AI: Centralized prompt engineering in app/services/ai_interview.py
-```
-
+Open [http://localhost:3000](http://localhost:3000) to view the application.

@@ -58,6 +58,7 @@ Candidate Profile:
 - Weak skills: {weak_skills}
 - Past experience: {past_roles}
 - Projects: {projects}
+- Situation / Layoff Reason: {situation}
 
 Interview Context:
 - Question number: {question_number} of 5
@@ -260,13 +261,17 @@ class AIInterviewService:
         past_roles = candidate_profile.get("past_roles", [])
         projects = candidate_profile.get("projects", [])
         
+        role = candidate_profile.get("desired_role") or candidate_profile.get("role") or "Software Engineer"
+        situation = candidate_profile.get("layoff_reason") or "Candidate was recently laid off and is looking for a new role."
+        
         prompt = QUESTION_GENERATION_PROMPT.format(
-            role=candidate_profile.get("role", "Software Engineer"),
+            role=role,
             strong_skills=", ".join(skills.get("strong", [])),
             mid_skills=", ".join(skills.get("mid", [])),
             weak_skills=", ".join(skills.get("weak", [])),
             past_roles=json.dumps(past_roles[:3]),
             projects=json.dumps(projects[:2]),
+            situation=situation,
             question_number=question_number,
             previous_questions=json.dumps(previous_questions),
             interview_type=interview_type,

@@ -52,7 +52,7 @@ export default function CandidateDashboardPage() {
         <div className="bg-white p-6 rounded-xl shadow-sm mb-8">
           <h2 className="font-bold text-lg mb-4">Quick Actions</h2>
           <div className="flex flex-wrap gap-4">
-            <Link href="/interview/live" className="px-6 py-3 bg-amber-500 text-white rounded-lg font-medium hover:bg-amber-600">Start New Interview</Link>
+            <Link href="/interview/new" className="px-6 py-3 bg-amber-500 text-white rounded-lg font-medium hover:bg-amber-600">Start Voice Interview</Link>
             <Link href="/agent/chat" className="px-6 py-3 border border-gray-300 rounded-lg font-medium hover:bg-gray-50">Talk to AI Agent</Link>
             <Link href="/candidate/profile" className="px-6 py-3 border border-gray-300 rounded-lg font-medium hover:bg-gray-50">Edit Profile</Link>
           </div>

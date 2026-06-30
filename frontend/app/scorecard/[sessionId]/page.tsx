@@ -1,7 +1,10 @@
 "use client";
 
+import "./scorecard.css";
+
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import Link from "next/link";
 import { api } from "@/lib/api";
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer } from "recharts";
 
@@ -13,11 +16,52 @@ export default function ScorecardPage() {
 
   useEffect(() => {
     if (!sessionId) return;
-    api.getScorecard(sessionId).then(setScorecard).catch(console.error).finally(() => setLoading(false));
+    api.getScorecard(sessionId)
+      .then(setScorecard)
+      .catch(console.error)
+      .finally(() => setLoading(false));
   }, [sessionId]);
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center">Loading scorecard...</div>;
-  if (!scorecard) return <div className="min-h-screen flex items-center justify-center">Scorecard not found</div>;
+  if (loading) {
+    return (
+      <div className="sc-page flex items-center justify-center">
+        <div className="text-center">
+          <div className="w-12 h-12 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-gray-400">Loading scorecard...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!scorecard) {
+    return (
+      <div className="sc-page flex items-center justify-center">
+        <div className="text-center">
+          <p className="text-red-400 text-lg font-semibold mb-4">Scorecard not found</p>
+          <Link href="/candidate/dashboard" className="sc-back-link">
+            ← Back to Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // Calculate interview duration
+  const getDuration = () => {
+    if (!scorecard.created_at || !scorecard.completed_at) return "N/A";
+    const start = new Date(scorecard.created_at);
+    const end = new Date(scorecard.completed_at);
+    const diffMs = end.getTime() - start.getTime();
+    if (diffMs <= 0) return "N/A";
+    
+    const minutes = Math.floor(diffMs / 60000);
+    const seconds = Math.floor((diffMs % 60000) / 1000);
+    return `${minutes}m ${seconds}s`;
+  };
+
+  const getQuestionCount = () => {
+    return scorecard.transcript?.filter((t: any) => t.role === "candidate").length || 0;
+  };
 
   const radarData = [
     { subject: "Accuracy", score: scorecard.scores?.accuracy || 0, fullMark: 5 },
@@ -25,82 +69,164 @@ export default function ScorecardPage() {
     { subject: "Problem Solving", score: scorecard.scores?.problem_solving || 0, fullMark: 5 },
   ];
 
-  return (
-    <div className="min-h-screen bg-gray-50 py-10">
-      <div className="max-w-3xl mx-auto px-6">
-        <div className="bg-white p-8 rounded-xl shadow-sm">
-          <h1 className="text-3xl font-bold mb-2">Your Interview Scorecard</h1>
-          <p className="text-gray-600 mb-8">Transparent scoring. No black boxes.</p>
+  // Helper to format ISO timestamp
+  const formatTime = (isoString?: string) => {
+    if (!isoString) return "";
+    try {
+      const date = new Date(isoString);
+      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    } catch {
+      return "";
+    }
+  };
 
-          <div className="flex items-center justify-center mb-8">
-            <div className="text-center">
-              <div className="text-6xl font-bold text-amber-500">{scorecard.overall_score}</div>
-              <div className="text-gray-500">out of {scorecard.max_score}</div>
+  return (
+    <div className="sc-page">
+      <div className="sc-container">
+        <Link href="/candidate/dashboard" className="sc-back-link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="19" y1="12" x2="5" y2="12" />
+            <polyline points="12 19 5 12 12 5" />
+          </svg>
+          Back to Dashboard
+        </Link>
+
+        <div className="sc-card">
+          {/* Header */}
+          <div className="sc-header">
+            <h1 className="sc-title">Interview Scorecard</h1>
+            <p className="sc-subtitle">Comprehensive breakdown and performance feedback.</p>
+          </div>
+
+          {/* Score Badge */}
+          <div className="sc-score-wrap">
+            <div className="sc-score-circle">
+              <span className="sc-score-num">{scorecard.overall_score || scorecard.scores?.overall || 0}</span>
+              <span className="sc-score-denom">out of {scorecard.max_score || 20}</span>
             </div>
           </div>
 
-          <div className="h-64 mb-8">
+          {/* Metadata Grid */}
+          <div className="sc-meta-grid mb-8">
+            <div className="sc-meta-card">
+              <div className="sc-meta-value">{scorecard.type ? scorecard.type.toUpperCase() : "VOICE"}</div>
+              <div className="sc-meta-label">Interview Type</div>
+            </div>
+            <div className="sc-meta-card">
+              <div className="sc-meta-value">{getDuration()}</div>
+              <div className="sc-meta-label">Duration</div>
+            </div>
+            <div className="sc-meta-card">
+              <div className="sc-meta-value">{getQuestionCount()}</div>
+              <div className="sc-meta-label">Questions Answered</div>
+            </div>
+          </div>
+
+          {/* Radar Chart */}
+          <div className="sc-chart-container mb-8">
             <ResponsiveContainer width="100%" height="100%">
-              <RadarChart data={radarData}>
-                <PolarGrid />
-                <PolarAngleAxis dataKey="subject" />
-                <PolarRadiusAxis domain={[0, 5]} />
-                <Radar dataKey="score" stroke="#EF9F27" fill="#EF9F27" fillOpacity={0.3} />
+              <RadarChart cx="50%" cy="50%" outerRadius="80%" data={radarData}>
+                <PolarGrid stroke="rgba(255, 255, 255, 0.1)" />
+                <PolarAngleAxis dataKey="subject" tick={{ fill: "rgba(255, 255, 255, 0.7)", fontSize: 12 }} />
+                <PolarRadiusAxis angle={30} domain={[0, 5]} tick={{ fill: "rgba(255, 255, 255, 0.4)", fontSize: 10 }} />
+                <Radar name="Score" dataKey="score" stroke="#f59e0b" fill="#f59e0b" fillOpacity={0.25} />
               </RadarChart>
             </ResponsiveContainer>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 mb-8">
-            <div className="text-center p-4 bg-gray-50 rounded-lg"><div className="text-2xl font-bold">{scorecard.scores?.accuracy || 0}</div><div className="text-sm text-gray-500">Accuracy</div></div>
-            <div className="text-center p-4 bg-gray-50 rounded-lg"><div className="text-2xl font-bold">{scorecard.scores?.clarity || 0}</div><div className="text-sm text-gray-500">Clarity</div></div>
-            <div className="text-center p-4 bg-gray-50 rounded-lg"><div className="text-2xl font-bold">{scorecard.scores?.problem_solving || 0}</div><div className="text-sm text-gray-500">Problem Solving</div></div>
+          {/* Strengths */}
+          <div className="sc-section">
+            <h2 className="sc-section-title">
+              <span className="text-green-500">✔</span> Strengths
+            </h2>
+            {scorecard.strengths && scorecard.strengths.length > 0 ? (
+              <div className="sc-tags">
+                {scorecard.strengths.map((s: string, i: number) => (
+                  <span key={i} className="sc-tag sc-tag-strength">{s}</span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-gray-500 text-sm">No highlights noted.</p>
+            )}
           </div>
 
-          <div className="mb-8">
-            <h2 className="font-bold text-lg mb-3">Strengths</h2>
-            <div className="flex flex-wrap gap-2">
-              {scorecard.strengths?.map((s: string, i: number) => (
-                <span key={i} className="px-3 py-1 bg-green-100 text-green-700 rounded-full text-sm">{s}</span>
-              ))}
-            </div>
+          {/* Areas for Improvement */}
+          <div className="sc-section">
+            <h2 className="sc-section-title">
+              <span className="text-amber-500">⚠</span> Areas to Improve
+            </h2>
+            {scorecard.weaknesses && scorecard.weaknesses.length > 0 ? (
+              <div className="sc-tags">
+                {scorecard.weaknesses.map((w: string, i: number) => (
+                  <span key={i} className="sc-tag sc-tag-weakness">{w}</span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-gray-500 text-sm">No critical areas identified.</p>
+            )}
           </div>
 
-          <div className="mb-8">
-            <h2 className="font-bold text-lg mb-3">Areas to Improve</h2>
-            <div className="flex flex-wrap gap-2">
-              {scorecard.weaknesses?.map((w: string, i: number) => (
-                <span key={i} className="px-3 py-1 bg-amber-100 text-amber-700 rounded-full text-sm">{w}</span>
-              ))}
-            </div>
-          </div>
-
+          {/* Recommended Role Fit */}
           {scorecard.recommended_role_fit && (
-            <div className="mb-8 p-4 bg-blue-50 rounded-lg">
-              <div className="text-sm text-blue-600 font-medium">Recommended Role Fit</div>
-              <div className="text-lg font-bold text-blue-800">{scorecard.recommended_role_fit}</div>
+            <div className="sc-section">
+              <div className="sc-fit-banner">
+                <span className="sc-fit-icon">🎯</span>
+                <div className="sc-fit-details">
+                  <div className="sc-fit-label">Recommended Role Fit</div>
+                  <div className="sc-fit-value">{scorecard.recommended_role_fit}</div>
+                </div>
+              </div>
             </div>
           )}
 
-          <div className="mb-8">
-            <h2 className="font-bold text-lg mb-3">Next Steps</h2>
-            <ul className="space-y-2">
-              {scorecard.suggested_improvements?.map((s: string, i: number) => (
-                <li key={i} className="flex items-start gap-2 text-gray-700"><span className="text-amber-500 mt-0.5">→</span>{s}</li>
-              ))}
-            </ul>
+          {/* Next Steps / Suggested Improvements */}
+          {scorecard.suggested_improvements && scorecard.suggested_improvements.length > 0 && (
+            <div className="sc-section">
+              <h2 className="sc-section-title">🚀 Actionable Next Steps</h2>
+              <ul className="sc-list">
+                {scorecard.suggested_improvements.map((s: string, i: number) => (
+                  <li key={i} className="sc-list-item">
+                    <span className="sc-list-bullet">→</span>
+                    <span>{s}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Transcript Section */}
+          <div className="sc-section">
+            <h2 className="sc-section-title">📝 Interview Transcript</h2>
+            {scorecard.transcript && scorecard.transcript.length > 0 ? (
+              <div className="sc-transcript-list">
+                {scorecard.transcript.map((t: any, i: number) => (
+                  <div
+                    key={i}
+                    className={`sc-transcript-card ${
+                      t.role === "ai" ? "sc-transcript-card-ai" : "sc-transcript-card-candidate"
+                    }`}
+                  >
+                    <div className="sc-transcript-header">
+                      <span
+                        className={`sc-transcript-role ${
+                          t.role === "ai" ? "sc-transcript-role-ai" : "sc-transcript-role-candidate"
+                        }`}
+                      >
+                        {t.role === "ai" ? "AI Interviewer" : "You (Candidate)"}
+                      </span>
+                      {t.timestamp && (
+                        <span className="sc-transcript-time">{formatTime(t.timestamp)}</span>
+                      )}
+                    </div>
+                    <div className="sc-transcript-text">{t.message}</div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-gray-500 text-sm">No transcript available.</p>
+            )}
           </div>
 
-          <div>
-            <h2 className="font-bold text-lg mb-3">Transcript</h2>
-            <div className="space-y-4">
-              {scorecard.transcript?.map((t: any, i: number) => (
-                <div key={i} className={`p-4 rounded-lg ${t.role === "ai" ? "bg-gray-50" : "bg-amber-50"}`}>
-                  <div className="text-xs text-gray-500 mb-1 font-medium uppercase">{t.role}</div>
-                  <div className="text-gray-800">{t.message}</div>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
     </div>

@@ -40,11 +40,17 @@ def _candidate_out(profile: CandidateProfile) -> CandidateProfileOut:
         interview_ready=profile.interview_ready,
         overall_score=float(profile.overall_score) if profile.overall_score else None,
         agent_type=profile.agent_type.value if profile.agent_type else None,
+        layoff_reason=profile.layoff_reason,
+        desired_role=profile.desired_role,
+        linkedin_url=profile.linkedin_url,
+        github_url=profile.github_url,
+        portfolio_url=profile.portfolio_url,
         created_at=profile.created_at,
         updated_at=profile.updated_at,
         name=profile.user.name if profile.user else "",
         email=profile.user.email if profile.user else "",
     )
+
 
 
 # ---------- Recruiter Onboarding ----------

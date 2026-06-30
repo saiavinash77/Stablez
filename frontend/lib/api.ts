@@ -128,8 +128,9 @@ export const api = {
     const res = await fetch(`${API_BASE}/api/interviews/${sessionId}/scorecard`, { headers: await authHeaders() });
     return handle<Scorecard>(res);
   },
-  listInterviews: async () => {
-    const res = await fetch(`${API_BASE}/api/interviews`, { headers: await authHeaders() });
+  listInterviews: async (candidateId?: string) => {
+    const url = candidateId ? `${API_BASE}/api/interviews?candidate_id=${candidateId}` : `${API_BASE}/api/interviews`;
+    const res = await fetch(url, { headers: await authHeaders() });
     return handle<ListResponse<InterviewSession>>(res);
   },
 
@@ -201,6 +202,72 @@ export const api = {
   listJobs: async () => {
     const res = await fetch(`${API_BASE}/api/jobs`);
     return handle<ListResponse<ApiRecord>>(res);
+  },
+
+  // Onboarding Chat
+  startOnboarding: async () => {
+    const res = await fetch(`${API_BASE}/api/onboarding/start`, {
+      method: "POST",
+      headers: await authHeaders(),
+    });
+    return handle<{ conversation_id: string; ai_message: string }>(res);
+  },
+  sendOnboardingMessage: async (conversationId: string, message: string) => {
+    const res = await fetch(`${API_BASE}/api/onboarding/message`, {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({ conversation_id: conversationId, message }),
+    });
+    return handle<{
+      ai_message: string;
+      extracted_data: ApiRecord;
+      is_complete: boolean;
+      summary?: ApiRecord;
+    }>(res);
+  },
+  confirmOnboarding: async (conversationId: string) => {
+    const res = await fetch(`${API_BASE}/api/onboarding/confirm`, {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({ conversation_id: conversationId }),
+    });
+    return handle<{ status: string; message: string; profile_id: string }>(res);
+  },
+
+  // Voice Interview
+  startVoiceInterview: async (type: string) => {
+    const res = await fetch(`${API_BASE}/api/interviews/start-voice`, {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({ type }),
+    });
+    return handle<{
+      session: ApiRecord;
+      current_question_text: string;
+      current_question_audio: string | null;
+    }>(res);
+  },
+  submitVoiceAnswer: async (sessionId: string, audioBlob: Blob) => {
+    const formData = new FormData();
+    formData.append("audio", audioBlob, "answer.webm");
+    const token = localStorage.getItem("access_token");
+    const res = await fetch(
+      `${API_BASE}/api/interviews/${sessionId}/voice-answer`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      }
+    );
+    return handle<{
+      session: ApiRecord;
+      transcript_text: string;
+      evaluation: ApiRecord;
+      next_question_text: string | null;
+      next_question_audio: string | null;
+      is_complete: boolean;
+      error?: string;
+    }>(res);
   },
 };
 

@@ -23,7 +23,7 @@ function RegisterForm() {
       localStorage.setItem("user_id", res.user_id);
       localStorage.setItem("user_role", res.role);
       if (res.role === "candidate") {
-        router.push("/candidate/onboarding");
+        router.push("/onboard");
       } else {
         router.push("/recruiter/onboarding");
       }

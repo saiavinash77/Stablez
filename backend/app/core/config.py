@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     NVIDIA_NIM_MODEL: str = "meta/llama-3.1-8b-instruct"
     NVIDIA_NIM_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
     AI_DEMO_MODE: bool = False
+
+    # Voice Interview (Deepgram STT + ElevenLabs TTS)
+    DEEPGRAM_API_KEY: str = ""
+    ELEVENLABS_API_KEY: str = ""
+    ELEVENLABS_VOICE_ID: str = "21m00Tcm4TlvDq8ikWAM"  # Rachel voice
     
     # File Storage (Insforge Storage or S3)
     STORAGE_BUCKET: str = "layoff-rescue-uploads"
