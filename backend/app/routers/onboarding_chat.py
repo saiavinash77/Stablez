@@ -51,18 +51,18 @@ async def start_onboarding(
     ).first()
 
     if existing_conv:
-        # Resume existing conversation
+        # Resume existing conversation - return the last AI message
         messages = existing_conv.messages or []
-        if messages:
-            last_ai_msg = ""
-            for msg in reversed(messages):
-                if msg["role"] == "ai":
-                    last_ai_msg = msg["content"]
-                    break
-            return OnboardingStartResponse(
-                conversation_id=existing_conv.id,
-                ai_message=last_ai_msg or onboarding_service.get_welcome_message(current_user.name),
-            )
+        last_ai_msg = None
+        for msg in reversed(messages):
+            if msg.get("role") == "ai":
+                last_ai_msg = msg.get("content", "")
+                break
+        # If we found an AI message, return it; otherwise return welcome message
+        return OnboardingStartResponse(
+            conversation_id=existing_conv.id,
+            ai_message=last_ai_msg or onboarding_service.get_welcome_message(current_user.name),
+        )
 
     # Create new conversation
     welcome = onboarding_service.get_welcome_message(current_user.name)

@@ -13,12 +13,14 @@ from app.db.session import get_db
 from app.core.deps import get_current_user, require_role
 from app.models.interview_system import (
     User, CandidateProfile, RecruiterProfile, InterviewSession,
-    Shortlist, ShortlistStatus, AuditLog, JobPosting
+    Shortlist, ShortlistStatus, AuditLog, JobPosting, JobCampaign,
+    InterviewType, InterviewStatus
 )
 from app.schemas.interview_system import (
     CandidateProfileOut, CandidateListOut, ShortlistCreateRequest,
     ShortlistUpdateRequest, ShortlistOut, ShortlistListOut,
-    JobPostingCreate, JobPostingOut, JobPostingListOut
+    JobPostingCreate, JobPostingOut, JobPostingListOut,
+    JobCampaignCreate, JobCampaignOut, JobCampaignListOut
 )
 
 router = APIRouter()
@@ -38,7 +40,7 @@ def _candidate_out(profile: CandidateProfile) -> CandidateProfileOut:
         layoff_proof_url=profile.layoff_proof_url,
         layoff_verified=profile.layoff_verified,
         interview_ready=profile.interview_ready,
-        overall_score=float(profile.overall_score) if profile.overall_score else None,
+        overall_score=float(profile.overall_score) if profile.overall_score is not None else None,
         agent_type=profile.agent_type.value if profile.agent_type else None,
         layoff_reason=profile.layoff_reason,
         desired_role=profile.desired_role,
@@ -297,9 +299,166 @@ def get_analytics(
         Shortlist.status == ShortlistStatus.interview_sent
     ).count()
     
+    # Count completed interviews from sessions where this recruiter is involved
+    completed_interviews = db.query(InterviewSession).filter(
+        InterviewSession.recruiter_id == current_user.id,
+        InterviewSession.status == InterviewStatus.completed
+    ).count()
+    
+    # Response rate = completed interviews / interviews sent
+    response_rate = (completed_interviews / interviews_sent * 100) if interviews_sent > 0 else 0
+    
     return {
         "candidates_viewed": total_candidates_viewed,
         "shortlists_created": total_shortlists,
         "interviews_sent": interviews_sent,
-        "response_rate": (interviews_sent / total_shortlists * 100) if total_shortlists > 0 else 0,
+        "completed_interviews": completed_interviews,
+        "response_rate": round(response_rate, 1),
     }
+
+
+# ---------- Job Campaigns ----------
+
+@router.post("/campaigns", response_model=JobCampaignOut)
+def create_campaign(
+    payload: JobCampaignCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role("recruiter")),
+):
+    campaign = JobCampaign(
+        recruiter_id=current_user.id,
+        title=payload.title,
+        agent_domain=payload.agent_domain,
+        agent_persona=payload.agent_persona,
+        custom_instructions=payload.custom_instructions,
+        focus_skills=payload.focus_skills,
+    )
+    db.add(campaign)
+    db.commit()
+    db.refresh(campaign)
+    return campaign
+
+
+@router.get("/campaigns", response_model=JobCampaignListOut)
+def list_campaigns(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role("recruiter")),
+):
+    campaigns = db.query(JobCampaign).filter(
+        JobCampaign.recruiter_id == current_user.id
+    ).order_by(JobCampaign.created_at.desc()).all()
+    
+    return JobCampaignListOut(
+        items=campaigns,
+        total=len(campaigns),
+    )
+
+
+@router.get("/campaigns/{campaign_id}")
+def get_campaign_detail(
+    campaign_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role("recruiter")),
+):
+    campaign = db.query(JobCampaign).filter(
+        JobCampaign.id == campaign_id,
+        JobCampaign.recruiter_id == current_user.id
+    ).first()
+    
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+        
+    # Fetch all interview sessions linked to this campaign
+    sessions = db.query(InterviewSession).filter(
+        InterviewSession.campaign_id == campaign_id
+    ).order_by(InterviewSession.created_at.desc()).all()
+    
+    leaderboard = []
+    for s in sessions:
+        candidate = db.query(CandidateProfile).filter(CandidateProfile.user_id == s.candidate_id).first()
+        leaderboard.append({
+            "id": str(s.id),
+            "candidate_id": str(s.candidate_id),
+            "candidate_name": candidate.user.name if candidate and candidate.user else "Unknown",
+            "candidate_email": candidate.user.email if candidate and candidate.user else "",
+            "status": s.status.value,
+            "overall_score": float(s.scores.get("overall", 0)) if s.scores else None,
+            "created_at": s.created_at.isoformat(),
+        })
+        
+    return {
+        "campaign": {
+            "id": str(campaign.id),
+            "title": campaign.title,
+            "agent_domain": campaign.agent_domain,
+            "agent_persona": campaign.agent_persona,
+            "custom_instructions": campaign.custom_instructions,
+            "focus_skills": campaign.focus_skills,
+            "created_at": campaign.created_at.isoformat(),
+        },
+        "leaderboard": leaderboard,
+    }
+
+
+@router.post("/campaigns/{campaign_id}/invite")
+def bulk_invite_to_campaign(
+    campaign_id: uuid.UUID,
+    candidate_ids: List[uuid.UUID],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role("recruiter")),
+):
+    campaign = db.query(JobCampaign).filter(
+        JobCampaign.id == campaign_id,
+        JobCampaign.recruiter_id == current_user.id
+    ).first()
+    
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+        
+    invited_sessions = []
+    for cid in candidate_ids:
+        # Verify candidate exists
+        candidate = db.query(CandidateProfile).filter(CandidateProfile.user_id == cid).first()
+        if not candidate:
+            continue
+            
+        # Check if already has a pending or completed interview for this campaign
+        existing = db.query(InterviewSession).filter(
+            InterviewSession.candidate_id == cid,
+            InterviewSession.campaign_id == campaign_id
+        ).first()
+        
+        if existing:
+            continue
+            
+        # Create a new interview session linked to this campaign
+        session = InterviewSession(
+            candidate_id=cid,
+            recruiter_id=current_user.id,
+            campaign_id=campaign_id,
+            type=InterviewType.coding,  # default to coding
+            status=InterviewStatus.pending,
+        )
+        db.add(session)
+        
+        # Also auto-add to shortlist if not already there
+        shortlisted = db.query(Shortlist).filter(
+            Shortlist.recruiter_id == current_user.id,
+            Shortlist.candidate_id == cid
+        ).first()
+        
+        if not shortlisted:
+            shortlist_entry = Shortlist(
+                recruiter_id=current_user.id,
+                candidate_id=cid,
+                status=ShortlistStatus.interview_sent,
+                notes=f"Auto-shortlisted via campaign: {campaign.title}",
+            )
+            db.add(shortlist_entry)
+        else:
+            shortlisted.status = ShortlistStatus.interview_sent
+            
+        invited_sessions.append(session)
+        
+    db.commit()
+    return {"status": "success", "invited_count": len(invited_sessions)}

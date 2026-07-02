@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.core.deps import get_current_user, require_role
 from app.models.interview_system import (
-    CandidateProfile, User, AuditLog, InterviewSession
+    CandidateProfile, User, AuditLog, InterviewSession, JobCampaign, RecruiterProfile
 )
 from app.schemas.interview_system import (
     CandidateOnboarding, CandidateProfileOut, CandidateProfileUpdate, CandidateListOut
@@ -35,10 +35,11 @@ def _profile_out(profile: CandidateProfile) -> CandidateProfileOut:
         layoff_proof_url=profile.layoff_proof_url,
         layoff_verified=profile.layoff_verified,
         interview_ready=profile.interview_ready,
-        overall_score=float(profile.overall_score) if profile.overall_score else None,
+        overall_score=float(profile.overall_score) if profile.overall_score is not None else None,
         agent_type=profile.agent_type.value if profile.agent_type else None,
         layoff_reason=profile.layoff_reason,
         desired_role=profile.desired_role,
+        mobile_number=profile.mobile_number,
         linkedin_url=profile.linkedin_url,
         github_url=profile.github_url,
         portfolio_url=profile.portfolio_url,
@@ -122,6 +123,18 @@ def update_profile(
         profile.resume_url = payload.resume_url
     if payload.interview_ready is not None:
         profile.interview_ready = payload.interview_ready
+    if payload.layoff_reason is not None:
+        profile.layoff_reason = payload.layoff_reason
+    if payload.desired_role is not None:
+        profile.desired_role = payload.desired_role
+    if payload.linkedin_url is not None:
+        profile.linkedin_url = payload.linkedin_url
+    if payload.github_url is not None:
+        profile.github_url = payload.github_url
+    if payload.portfolio_url is not None:
+        profile.portfolio_url = payload.portfolio_url
+    if payload.mobile_number is not None:
+        profile.mobile_number = payload.mobile_number
     
     db.commit()
     db.refresh(profile)
@@ -140,18 +153,45 @@ def get_dashboard(
         InterviewSession.candidate_id == current_user.id
     ).order_by(InterviewSession.created_at.desc()).all()
     
+    interviews_out = []
+    for i in interviews:
+        item = {
+            "id": str(i.id),
+            "type": i.type.value,
+            "status": i.status.value,
+            "overall_score": i.scores.get("overall") if i.scores else None,
+            "created_at": i.created_at.isoformat(),
+            "campaign": None
+        }
+        if i.campaign_id:
+            campaign = db.query(JobCampaign).filter(JobCampaign.id == i.campaign_id).first()
+            if campaign:
+                recruiter_profile = db.query(RecruiterProfile).filter(
+                    RecruiterProfile.user_id == campaign.recruiter_id
+                ).first()
+                item["campaign"] = {
+                    "id": str(campaign.id),
+                    "title": campaign.title,
+                    "company_name": recruiter_profile.company_name if recruiter_profile else "Hiring Partner",
+                    "agent_domain": campaign.agent_domain,
+                    "agent_persona": campaign.agent_persona,
+                    "focus_skills": campaign.focus_skills
+                }
+        interviews_out.append(item)
+
+    # Calculate latest score safely
+    latest_score = None
+    for i in interviews:
+        if i.scores and "overall" in i.scores:
+            try:
+                latest_score = float(i.scores["overall"])
+                break
+            except (TypeError, ValueError):
+                pass
+    
     return {
         "profile": _profile_out(profile) if profile else None,
-        "interview_count": len(interviews),
-        "latest_score": float(interviews[0].scores.get("overall", 0)) if interviews and interviews[0].scores else None,
-        "interviews": [
-            {
-                "id": str(i.id),
-                "type": i.type.value,
-                "status": i.status.value,
-                "overall_score": i.scores.get("overall") if i.scores else None,
-                "created_at": i.created_at.isoformat(),
-            }
-            for i in interviews[:5]
-        ],
+        "interview_count": len([i for i in interviews if i.status.value == "completed"]),
+        "latest_score": latest_score,
+        "interviews": interviews_out,
     }

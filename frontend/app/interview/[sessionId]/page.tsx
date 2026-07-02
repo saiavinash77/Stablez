@@ -133,9 +133,12 @@ export default function VoiceInterviewPage() {
         const blob = new Blob([bytes], { type: "audio/mpeg" });
         const url = URL.createObjectURL(blob);
 
+        // Clean up previous audio if exists
         if (audioRef.current) {
           audioRef.current.pause();
-          URL.revokeObjectURL(audioRef.current.src);
+          try {
+            URL.revokeObjectURL(audioRef.current.src);
+          } catch {}
         }
 
         const audio = new Audio(url);
@@ -163,14 +166,31 @@ export default function VoiceInterviewPage() {
     });
   }, []);
 
+  // Cleanup audio on unmount
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        try {
+          URL.revokeObjectURL(audioRef.current.src);
+        } catch {}
+        audioRef.current = null;
+      }
+    };
+  }, []);
+
   // --- Initialize interview ---
   useEffect(() => {
     const init = async () => {
       try {
-        const res = await api.startVoiceInterview("behavioral");
+        const isNew = sessionId === "new";
+        const res = await api.startVoiceInterview(
+          isNew ? "generalist" : "coding",
+          isNew ? undefined : sessionId
+        );
         setSession(res.session);
         setTranscript([{ role: "ai", text: res.current_question_text }]);
-
+ 
         if (res.current_question_audio) {
           await playAudio(res.current_question_audio);
         }

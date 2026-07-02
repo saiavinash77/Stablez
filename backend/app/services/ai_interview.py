@@ -183,7 +183,14 @@ class AIInterviewService:
     
     async def _call_llm(self, messages: List[Dict[str, str]], temperature: float = 0.7) -> dict:
         """Call NVIDIA NIM (via Insforge or direct). OpenAI-compatible API."""
-        if settings.AI_DEMO_MODE or not NIM_API_KEY:
+        # If demo mode is enabled, return fallback responses instead of raising errors
+        if settings.AI_DEMO_MODE:
+            print("AI_DEMO_MODE enabled - returning fallback responses")
+            # The caller should use fallback methods, but we raise a specific error
+            # that will be caught and handled with fallback data
+            raise RuntimeError("Demo mode - using fallback responses")
+        
+        if not NIM_API_KEY:
             raise RuntimeError("NVIDIA NIM API key is not configured")
 
         headers = {
@@ -253,7 +260,10 @@ class AIInterviewService:
         candidate_profile: dict,
         question_number: int,
         previous_questions: List[str],
-        interview_type: str = "generalist"
+        interview_type: str = "generalist",
+        agent_domain: Optional[str] = None,
+        agent_persona: Optional[str] = None,
+        custom_instructions: Optional[str] = None,
     ) -> dict:
         """Generate one adaptive interview question."""
         
@@ -277,8 +287,17 @@ class AIInterviewService:
             interview_type=interview_type,
         )
         
+        if agent_persona and agent_domain:
+            prompt += f"\n\nActive Interviewer Persona: You are interviewing the candidate as a {agent_persona} within the {agent_domain} domain."
+        if custom_instructions:
+            prompt += f"\n\nRecruiter's Custom Instructions (You MUST focus the question on these requirements): {custom_instructions}"
+            
+        system_content = "You are a senior technical interviewer."
+        if agent_persona and agent_domain:
+            system_content = f"You are a senior technical interviewer. Adopt the persona of a world-class specialist in {agent_domain}, specifically working as a {agent_persona}."
+            
         messages = [
-            {"role": "system", "content": "You are a senior technical interviewer."},
+            {"role": "system", "content": system_content},
             {"role": "user", "content": prompt}
         ]
         
@@ -455,8 +474,8 @@ Guidelines:
             print(f"NIM agent chat failed: {e}")
             return "I can help with interview prep, resume positioning, and next-step planning once NVIDIA NIM is configured."
         
-        # Return the raw text (not JSON)
-        return result.get("response", result.get("content", "I'm here to help!"))
+        # Return the raw text (not JSON) — agent chat uses plain text mode
+        return result.get("response", result.get("content", result.get("message", result.get("choices", [{}])[0].get("message", {}).get("content", "I'm here to help!"))))
 
 
 # Singleton instance

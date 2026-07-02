@@ -81,6 +81,12 @@ class CandidateProfileUpdate(BaseModel):
     skills: Optional[SkillsRating] = None
     resume_url: Optional[str] = None
     interview_ready: Optional[bool] = None
+    layoff_reason: Optional[str] = None
+    desired_role: Optional[str] = None
+    mobile_number: Optional[str] = None
+    linkedin_url: Optional[str] = None
+    github_url: Optional[str] = None
+    portfolio_url: Optional[str] = None
 
 
 # ---------- Onboarding Chat ----------
@@ -119,6 +125,7 @@ class CandidateProfileOut(BaseModel):
     agent_type: Optional[str]
     layoff_reason: Optional[str] = None
     desired_role: Optional[str] = None
+    mobile_number: Optional[str] = None
     linkedin_url: Optional[str] = None
     github_url: Optional[str] = None
     portfolio_url: Optional[str] = None
@@ -157,6 +164,7 @@ class RecruiterProfileOut(BaseModel):
 
 class InterviewStartRequest(BaseModel):
     type: InterviewType = InterviewType.generalist
+    session_id: Optional[uuid.UUID] = None
 
 class InterviewQuestionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -194,6 +202,7 @@ class AnswerSubmitRequest(BaseModel):
 
 class ScorecardOut(BaseModel):
     session_id: uuid.UUID
+    type: str = "generalist"
     overall_score: float
     max_score: float = 20.0
     scores: Dict[str, float]
@@ -202,6 +211,34 @@ class ScorecardOut(BaseModel):
     suggested_improvements: List[str]
     recommended_role_fit: Optional[str]
     transcript: List[Dict[str, Any]]
+    created_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+
+
+# ---------- Job Campaign ----------
+
+class JobCampaignCreate(BaseModel):
+    title: str = Field(..., min_length=2, max_length=255)
+    agent_domain: str = Field(..., min_length=2, max_length=100)
+    agent_persona: str = Field(..., min_length=2, max_length=100)
+    custom_instructions: Optional[str] = None
+    focus_skills: List[str] = []
+
+class JobCampaignOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    recruiter_id: uuid.UUID
+    title: str
+    agent_domain: str
+    agent_persona: str
+    custom_instructions: Optional[str]
+    focus_skills: List[str]
+    created_at: datetime
+
+class JobCampaignListOut(BaseModel):
+    items: List[JobCampaignOut]
+    total: int
 
 
 # ---------- Shortlist ----------
