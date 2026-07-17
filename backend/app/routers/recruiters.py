@@ -22,6 +22,7 @@ from app.schemas.interview_system import (
     JobPostingCreate, JobPostingOut, JobPostingListOut,
     JobCampaignCreate, JobCampaignOut, JobCampaignListOut
 )
+from app.services.ai_interview import ai_service
 
 router = APIRouter()
 
@@ -98,7 +99,13 @@ def get_recruiter_profile(
 def search_candidates(
     skills: Optional[str] = None,  # comma-separated
     min_score: Optional[float] = None,
+    max_score: Optional[float] = None,
     role: Optional[str] = None,
+    experience_level: Optional[str] = None,  # junior, mid, senior, staff
+    layoff_recency: Optional[str] = None,  # 1m, 3m, 6m
+    desired_role: Optional[str] = None,
+    sort_by: str = Query(default="score", regex="^(score|name|created)$"),
+    sort_order: str = Query(default="desc", regex="^(asc|desc)$"),
     limit: int = Query(default=20, le=100),
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -112,8 +119,6 @@ def search_candidates(
     
     if skills:
         skill_list = [s.strip().lower() for s in skills.split(",")]
-        # Simple search: check if skill is in strong/mid/weak arrays
-        # In production, use PostgreSQL JSONB operators or full-text search
         for skill in skill_list:
             q = q.filter(
                 (CandidateProfile.skills.cast(String).ilike(f"%{skill}%"))
@@ -122,14 +127,52 @@ def search_candidates(
     if min_score is not None:
         q = q.filter(CandidateProfile.overall_score >= min_score)
     
+    if max_score is not None:
+        q = q.filter(CandidateProfile.overall_score <= max_score)
+    
     if role:
         q = q.filter(
             (CandidateProfile.past_roles.cast(String).ilike(f"%{role}%")) |
             (User.name.ilike(f"%{role}%"))
         )
     
+    if desired_role:
+        q = q.filter(CandidateProfile.desired_role.ilike(f"%{desired_role}%"))
+    
+    if experience_level:
+        # Map experience level to score ranges
+        level_map = {
+            "junior": (0, 10),
+            "mid": (10, 15),
+            "senior": (15, 18),
+            "staff": (18, 20),
+        }
+        if experience_level in level_map:
+            lo, hi = level_map[experience_level]
+            q = q.filter(CandidateProfile.overall_score >= lo, CandidateProfile.overall_score <= hi)
+    
+    if layoff_recency:
+        from datetime import datetime, timedelta
+        days_map = {"1m": 30, "3m": 90, "6m": 180}
+        if layoff_recency in days_map:
+            cutoff = datetime.utcnow() - timedelta(days=days_map[layoff_recency])
+            q = q.filter(CandidateProfile.updated_at >= cutoff)
+    
     total = q.count()
-    profiles = q.order_by(CandidateProfile.overall_score.desc()).offset(offset).limit(limit).all()
+    
+    # Sorting
+    sort_col = CandidateProfile.overall_score
+    if sort_by == "name":
+        sort_col = User.name
+    elif sort_by == "created":
+        sort_col = CandidateProfile.created_at
+    
+    if sort_order == "asc":
+        sort_col = sort_col.asc()
+    else:
+        sort_col = sort_col.desc()
+    
+    profiles = q.order_by(sort_col).offset(offset).limit(limit).all()
     
     return CandidateListOut(
         items=[_candidate_out(p) for p in profiles],
@@ -462,3 +505,88 @@ def bulk_invite_to_campaign(
         
     db.commit()
     return {"status": "success", "invited_count": len(invited_sessions)}
+
+
+@router.post("/recommendations")
+async def get_ai_recommendations(
+    payload: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role("recruiter")),
+):
+    """Get AI-powered candidate recommendations based on a natural language query!
+    
+    Request body: { "query": "I need a DevOps Engineer with 4+ years of exp..." }
+    """
+    original_query = payload.get("query")
+    if not original_query:
+        raise HTTPException(status_code=400, detail="Query is required")
+
+    # Step 1: Parse the recruiter's query with AI
+    requirements = await ai_service.parse_recruiter_query(original_query)
+
+    # Step 2: Build SQL query with filters
+    candidates_query = db.query(CandidateProfile).join(User, CandidateProfile.user_id == User.id)
+    candidates_query = candidates_query.filter(CandidateProfile.layoff_verified == True)
+    candidates_query = candidates_query.filter(CandidateProfile.interview_ready == True)
+
+    # Filter by minimum years of experience if provided
+    min_years = requirements.get("min_years_experience")
+    if min_years and isinstance(min_years, (int, float)):
+        from sqlalchemy import func
+        experience_in_years = func.extract('year', func.age(func.current_date(), CandidateProfile.career_start_date))
+        candidates_query = candidates_query.filter(experience_in_years >= min_years)
+
+    # Filter by context keywords using PostgreSQL FTS if provided
+    context_keywords = requirements.get("context_keywords")
+    if context_keywords:
+        from sqlalchemy import func
+        # Convert keywords to tsquery format (OR: |)
+        keyword_list = [k.strip() for k in context_keywords.split(",") if k.strip()]
+        if keyword_list:
+            fts_query_str = " | ".join(keyword_list)
+            # Create tsvector from skills JSON and project_experience_text
+            skills_text = func.coalesce(func.cast(CandidateProfile.skills, db.String), "")
+            project_text = func.coalesce(CandidateProfile.project_experience_text, "")
+            combined_text = func.concat(skills_text, " ", project_text)
+            ts_vector = func.to_tsvector('english', combined_text)
+            ts_query = func.to_tsquery('english', fts_query_str)
+            candidates_query = candidates_query.filter(ts_vector.op('@@')(ts_query))
+
+    # Limit to top 40 candidates to keep AI scoring fast
+    candidates = candidates_query.limit(40).all()
+
+    if not candidates:
+        return {
+            "requirements": requirements,
+            "candidates": []
+        }
+
+    # Step 3: Convert candidates to dicts
+    candidate_dicts = [_candidate_out(c).model_dump() for c in candidates]
+
+    # Step 4: Batch score all candidates with a single AI call
+    batch_scores = await ai_service.batch_score_candidates(original_query, candidate_dicts)
+
+    # Step 5: Create a map of candidate_id → score
+    score_map = {str(s["candidate_id"]): s for s in batch_scores}
+
+    # Step 6: Combine candidates with scores and sort
+    scored_candidates = []
+    for candidate_dict in candidate_dicts:
+        candidate_id = str(candidate_dict.get("user_id", candidate_dict.get("id")))
+        score_data = score_map.get(candidate_id, {"match_score": 0, "explanation": "No score available"})
+        scored_candidates.append({
+            "candidate": candidate_dict,
+            "match_score": score_data.get("match_score", 0),
+            "explanation": score_data.get("explanation", "")
+        })
+
+    # Sort by match score descending
+    scored_candidates.sort(key=lambda x: x["match_score"], reverse=True)
+    # Return top 10
+    scored_candidates = scored_candidates[:10]
+
+    return {
+        "requirements": requirements,
+        "candidates": scored_candidates
+    }

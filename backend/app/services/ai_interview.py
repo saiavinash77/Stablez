@@ -1,8 +1,8 @@
 """
 AI Interview Service — The heart of the platform.
 
-Uses NVIDIA NIM (via Insforge AI Gateway or direct) for LLM inference.
-NIM exposes an OpenAI-compatible API at /chat/completions with JSON mode.
+Uses NVIDIA NIM for LLM inference. NIM exposes an OpenAI-compatible API at
+/chat/completions with JSON mode.
 """
 
 import json
@@ -13,10 +13,9 @@ import httpx
 from app.core.config import settings
 
 
-# ---------- NVIDIA NIM / Insforge AI Configuration ----------
-# NIM exposes OpenAI-compatible API at:
+# ---------- NVIDIA NIM configuration ----------
+# NIM exposes an OpenAI-compatible API at:
 #   Direct: https://integrate.api.nvidia.com/v1
-#   Via Insforge: https://api.insforge.dev/v1/ai (Insforge routes to NIM)
 # Model examples: meta/llama3-70b-instruct, microsoft/phi-3-medium-4k-instruct
 
 NIM_BASE_URL = settings.NVIDIA_NIM_BASE_URL
@@ -172,6 +171,93 @@ Return JSON:
   "suggested_improvements": ["string"]
 }}"""
 
+RECRUITER_QUERY_PARSER_PROMPT = """You are a recruiter's assistant that parses natural language hiring queries into structured filters.
+
+Recruiter's Query: {query}
+
+Parse the query into these fields (return JSON):
+- role: desired job role (string) or null
+- min_years_experience: integer minimum years of experience or null
+- context_keywords: comma-separated string of keywords for skills/projects (e.g., "computer vision, deep learning, OpenCV") or null
+
+Rules:
+- Extract explicit role (e.g., "DevOps Engineer", "ML Engineer")
+- Extract minimum years of experience (e.g., "3+ years" → 3)
+- Extract all relevant keywords for skills, projects, or technologies (e.g., "AWS, Terraform, CI/CD" or "computer vision, OpenCV")
+- Keep it simple and accurate!
+
+Example 1:
+Query: "I need a DevOps Engineer with 4+ years of experience, AWS, Terraform, and CI/CD skills"
+Returns:
+{{
+  "role": "DevOps Engineer",
+  "min_years_experience": 4,
+  "context_keywords": "AWS, Terraform, CI/CD"
+}}
+
+Example 2:
+Query: "ML Engineer with 3+ years experience who worked on computer vision projects"
+Returns:
+{{
+  "role": "Machine Learning Engineer",
+  "min_years_experience": 3,
+  "context_keywords": "computer vision, deep learning, OpenCV"
+}}
+
+Example 3:
+Query: "Senior Frontend Engineer with React, TypeScript"
+Returns:
+{{
+  "role": "Senior Frontend Engineer",
+  "min_years_experience": null,
+  "context_keywords": "React, TypeScript"
+}}
+
+Only return the JSON, no extra text!"""
+
+CANDIDATE_SCORING_PROMPT = """You are a hiring assistant that scores candidates against a recruiter's requirements.
+
+Recruiter's Requirements (parsed):
+{requirements}
+
+Candidate's Profile:
+- Name: {name}
+- Skills: {skills}
+- Past Roles: {past_roles}
+- Projects: {projects}
+- Overall Interview Score: {interview_score}
+
+Score the candidate on a scale of 0-100 based on how well they match the requirements, then write a short explanation of why.
+
+Return JSON:
+{{
+  "match_score": 0-100,
+  "explanation": "Short explanation of match"
+}}"""
+
+BATCH_CANDIDATE_SCORING_PROMPT = """You are a hiring assistant that scores multiple candidates at once against a recruiter's original request.
+
+Recruiter's Original Request:
+{original_query}
+
+Candidates to Score (each with unique candidate_id):
+{candidates_json}
+
+Instructions:
+1. Score each candidate on a scale of 0-100 based on how relevant their experience is to the recruiter's request
+2. Write a 1-2 sentence explanation for each score
+3. Return ONLY a valid JSON array of objects, no extra text
+
+Expected JSON Output Format:
+[
+  {{
+    "candidate_id": "uuid-string-here",
+    "match_score": 0-100,
+    "explanation": "Why this score was given"
+  }},
+  ...
+]"""
+
 
 # ---------- AI Client ----------
 
@@ -182,14 +268,33 @@ class AIInterviewService:
         self.base_url = settings.NVIDIA_NIM_BASE_URL
     
     async def _call_llm(self, messages: List[Dict[str, str]], temperature: float = 0.7) -> dict:
-        """Call NVIDIA NIM (via Insforge or direct). OpenAI-compatible API."""
-        # If demo mode is enabled, return fallback responses instead of raising errors
+        """Call NVIDIA NIM or a Headroom proxy for token reduction. OpenAI-compatible API."""
         if settings.AI_DEMO_MODE:
             print("AI_DEMO_MODE enabled - returning fallback responses")
-            # The caller should use fallback methods, but we raise a specific error
-            # that will be caught and handled with fallback data
             raise RuntimeError("Demo mode - using fallback responses")
-        
+
+        if settings.HEADROOM_ENABLED:
+            headers = {
+                "Authorization": f"Bearer {settings.HEADROOM_API_KEY or settings.NVIDIA_NIM_API_KEY}",
+                "Content-Type": "application/json",
+            }
+            payload = _build_nim_payload(messages, temperature)
+            if settings.HEADROOM_MODEL:
+                payload["model"] = settings.HEADROOM_MODEL
+            try:
+                async with httpx.AsyncClient(timeout=60.0) as client:
+                    response = await client.post(
+                        f"{settings.HEADROOM_PROXY_BASE_URL.rstrip('/')}/v1/chat/completions",
+                        headers=headers,
+                        json=payload,
+                    )
+                response.raise_for_status()
+                return _parse_nim_response(response.json())
+            except Exception as exc:
+                print(f"Headroom proxy call failed: {exc}")
+                if not settings.NVIDIA_NIM_API_KEY:
+                    raise
+
         if not NIM_API_KEY:
             raise RuntimeError("NVIDIA NIM API key is not configured")
 
@@ -476,6 +581,101 @@ Guidelines:
         
         # Return the raw text (not JSON) — agent chat uses plain text mode
         return result.get("response", result.get("content", result.get("message", result.get("choices", [{}])[0].get("message", {}).get("content", "I'm here to help!"))))
+
+    async def parse_recruiter_query(self, query: str) -> dict:
+        """Parse recruiter's natural language query into structured filters."""
+        prompt = RECRUITER_QUERY_PARSER_PROMPT.format(query=query)
+        messages = [
+            {"role": "system", "content": "You are a recruiter's assistant that parses natural language hiring queries into structured JSON."},
+            {"role": "user", "content": prompt}
+        ]
+        try:
+            return await self._call_llm(messages, temperature=0.2)
+        except Exception as e:
+            print(f"Failed to parse recruiter query: {e}")
+            # Fallback: simple keyword-based parsing
+            skills = [s.strip() for s in query.split() if len(s.strip()) > 2 and not any(w in s.lower() for w in ["need", "want", "i", "a", "with", "and"])]
+            return {
+                "skills": skills[:5],
+                "experience_level": None,
+                "min_years_exp": None,
+                "role": None,
+                "desired_skills": [],
+                "must_have_projects": []
+            }
+
+    async def score_candidate_match(self, requirements: dict, candidate: dict) -> dict:
+        """Score a single candidate against the parsed requirements."""
+        prompt = CANDIDATE_SCORING_PROMPT.format(
+            requirements=json.dumps(requirements),
+            name=candidate.get("name", "Unknown"),
+            skills=json.dumps(candidate.get("skills", {})),
+            past_roles=json.dumps(candidate.get("past_roles", [])),
+            projects=json.dumps(candidate.get("projects", [])),
+            interview_score=candidate.get("overall_score", 0)
+        )
+        messages = [
+            {"role": "system", "content": "You are a hiring assistant that scores candidates against recruiter requirements."},
+            {"role": "user", "content": prompt}
+        ]
+        try:
+            return await self._call_llm(messages, temperature=0.3)
+        except Exception as e:
+            print(f"Failed to score candidate: {e}")
+            # Simple fallback: score based on skill overlap
+            req_skills = set([s.lower() for s in requirements.get("skills", [])])
+            candidate_skills = set([s.lower() for s in candidate.get("skills", {}).get("strong", [])])
+            overlap = len(req_skills & candidate_skills)
+            return {
+                "match_score": 50 + (overlap * 10 if req_skills else 0),
+                "explanation": f"Matches {overlap}/{len(req_skills)} required skills"
+            }
+
+    async def batch_score_candidates(self, original_query: str, candidates: list[dict]) -> list[dict]:
+        """Score multiple candidates in a single API call for efficiency."""
+        # Prepare candidates JSON for the prompt (include only relevant fields)
+        candidates_for_prompt = [
+            {
+                "candidate_id": str(c.get("user_id", c.get("id"))),
+                "name": c.get("name", "Unknown"),
+                "skills": c.get("skills", {}),
+                "past_roles": c.get("past_roles", []),
+                "projects": c.get("projects", []),
+                "project_experience_text": c.get("project_experience_text", ""),
+                "overall_score": c.get("overall_score", 0)
+            }
+            for c in candidates
+        ]
+        
+        prompt = BATCH_CANDIDATE_SCORING_PROMPT.format(
+            original_query=original_query,
+            candidates_json=json.dumps(candidates_for_prompt)
+        )
+        
+        messages = [
+            {"role": "system", "content": "You are a hiring assistant that scores multiple candidates at once."},
+            {"role": "user", "content": prompt}
+        ]
+        
+        try:
+            result = await self._call_llm(messages, temperature=0.3)
+            # If result is a dict with a key like "scores" or "candidates", use that, else assume result is the list
+            if isinstance(result, dict):
+                for key in ["scores", "candidates", "results"]:
+                    if key in result and isinstance(result[key], list):
+                        return result[key]
+            return result if isinstance(result, list) else []
+        except Exception as e:
+            print(f"Failed to batch score candidates: {e}")
+            # Fallback: return empty scores
+            return [
+                {
+                    "candidate_id": str(c.get("user_id", c.get("id"))),
+                    "match_score": 50,
+                    "explanation": "AI scoring unavailable, default score"
+                }
+                for c in candidates
+            ]
 
 
 # Singleton instance

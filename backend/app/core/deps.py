@@ -14,6 +14,7 @@ from app.models.interview_system import User
 security = HTTPBearer()
 
 
+import uuid as _uuid
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db)
@@ -26,7 +27,12 @@ def get_current_user(
         if not user_id:
             raise HTTPException(status_code=401, detail="Invalid token: no user ID")
         
-        user = db.query(User).filter(User.id == user_id).first()
+        try:
+            user_uuid = _uuid.UUID(user_id)
+        except ValueError:
+            raise HTTPException(status_code=401, detail="Invalid token: invalid user ID")
+        
+        user = db.query(User).filter(User.id == user_uuid).first()
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
         return user

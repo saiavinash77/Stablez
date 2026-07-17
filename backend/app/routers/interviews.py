@@ -13,13 +13,16 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Request, Form
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from app.db.session import get_db
 from app.core.deps import get_current_user, require_role
+from app.core.exceptions import NotFoundException, BadRequestException, UnauthorizedException
 from app.models.interview_system import (
     User, CandidateProfile, InterviewSession, InterviewQuestion,
     InterviewType, InterviewStatus, AuditLog, Shortlist, ShortlistStatus, JobCampaign
@@ -31,6 +34,7 @@ from app.schemas.interview_system import (
 from app.services.ai_interview import ai_service
 from app.services.voice_service import voice_service
 
+limiter = Limiter(key_func=get_remote_address)
 router = APIRouter()
 
 
@@ -64,7 +68,9 @@ def _session_out(session: InterviewSession, db: Session) -> InterviewSessionOut:
 # ---------- Candidate Interview Flow ----------
 
 @router.post("/start", response_model=InterviewSessionOut)
+@limiter.limit("10/minute")  # Limit to 10 interview starts per minute per user
 async def start_interview(
+    request: Request,
     payload: InterviewStartRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -72,9 +78,9 @@ async def start_interview(
     # Verify candidate profile exists
     profile = db.query(CandidateProfile).filter(CandidateProfile.user_id == current_user.id).first()
     if not profile:
-        raise HTTPException(status_code=400, detail="Complete onboarding before starting an interview")
+        raise BadRequestException("Complete onboarding before starting an interview")
     if not profile.interview_ready:
-        raise HTTPException(status_code=400, detail="Profile not marked as interview-ready")
+        raise BadRequestException("Profile not marked as interview-ready")
     
     # Check if there's an existing in-progress session
     existing = db.query(InterviewSession).filter(
@@ -494,14 +500,15 @@ async def start_voice_interview(
 @router.post("/{session_id}/voice-answer")
 async def submit_voice_answer(
     session_id: uuid.UUID,
-    audio: UploadFile = File(...),
+    audio: UploadFile = File(None),  # Make audio optional
+    text: str = Form(None),        # Add optional text field
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """
-    Submit a voice answer.
+    Submit an answer.
 
-    Accepts audio file, transcribes via Deepgram, evaluates via AI,
+    Accepts audio file or text, evaluates via AI,
     generates next question, synthesizes it as audio.
     """
     session = db.query(InterviewSession).filter(InterviewSession.id == session_id).first()
@@ -521,22 +528,27 @@ async def submit_voice_answer(
     if not question:
         raise HTTPException(status_code=400, detail="No unanswered question found")
 
-    # Read and transcribe audio
-    audio_bytes = await audio.read()
-    if not audio_bytes:
-        raise HTTPException(status_code=400, detail="Empty audio file")
-
-    mime_type = audio.content_type or "audio/webm"
-    try:
-        transcript_text = await voice_service.transcribe_audio(audio_bytes, mime_type)
-    except Exception as e:
-        print(f"Transcription failed: {e}")
-        raise HTTPException(status_code=502, detail="Failed to transcribe audio")
+    # Get transcript text either from audio or directly from text
+    transcript_text = ""
+    if text and text.strip():
+        transcript_text = text.strip()
+    elif audio:
+        audio_bytes = await audio.read()
+        if not audio_bytes:
+            raise HTTPException(status_code=400, detail="Empty audio file")
+        mime_type = audio.content_type or "audio/webm"
+        try:
+            transcript_text = await voice_service.transcribe_audio(audio_bytes, mime_type)
+        except Exception as e:
+            print(f"Transcription failed: {e}")
+            raise HTTPException(status_code=502, detail="Failed to transcribe audio")
+    else:
+        raise HTTPException(status_code=400, detail="Either audio or text is required")
 
     if not transcript_text.strip():
         return {
             "transcript_text": "",
-            "error": "Could not transcribe audio. Please try speaking again.",
+            "error": "Could not process answer. Please try again.",
             "is_complete": False,
         }
 
@@ -684,6 +696,88 @@ async def submit_voice_answer(
         "next_question_text": next_question_text,
         "next_question_audio": next_question_audio,
         "is_complete": is_complete,
+    }
+
+
+@router.post("/{session_id}/finish")
+async def finish_interview_early(
+    session_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role("candidate")),
+):
+    """Finish an interview early, mark complete and generate summary."""
+    print(f"[DEBUG] finish_interview_early called for session: {session_id}, user: {current_user.id}")
+    session = db.query(InterviewSession).filter(
+        InterviewSession.id == session_id,
+        InterviewSession.candidate_id == current_user.id,
+    ).first()
+    if not session:
+        print("[DEBUG] Session not found")
+        raise HTTPException(status_code=404, detail="Interview session not found")
+    if session.status == InterviewStatus.completed:
+        print("[DEBUG] Session already completed")
+        raise HTTPException(status_code=400, detail="Interview already completed")
+    
+    print(f"[DEBUG] Found session: {session.id}, status: {session.status}")
+    
+    # Mark as completed
+    session.status = InterviewStatus.completed
+    db.commit()
+    db.refresh(session)
+
+    print("[DEBUG] Session marked as completed")
+
+    # Generate summary with existing questions
+    profile = db.query(CandidateProfile).filter(
+        CandidateProfile.user_id == current_user.id
+    ).first()
+    print(f"[DEBUG] Found profile: {profile.id if profile else None}")
+
+    all_questions = db.query(InterviewQuestion).filter(
+        InterviewQuestion.session_id == session_id
+    ).order_by(InterviewQuestion.order).all()
+    print(f"[DEBUG] Found {len(all_questions)} questions")
+
+    summary_transcript = []
+    for q in all_questions:
+        summary_transcript.append({
+            "question": q.question_text,
+            "answer": q.answer_text or "",
+            "scores": q.ai_score or {},
+        })
+
+    # If no AI service configured, create a simple summary
+    try:
+        summary = await ai_service.generate_summary(
+            candidate_profile=profile.__dict__ if profile else {},
+            transcript=summary_transcript,
+        )
+        print(f"[DEBUG] AI summary: {summary}")
+    except Exception as e:
+        print(f"[DEBUG] AI summary failed: {e}")
+        summary = {
+            "scores": {"overall": 0},
+            "strengths": [],
+            "weaknesses": [],
+            "overall_score": 0,
+        }
+
+    session.scores = summary.get("scores", {})
+    session.scores["overall"] = summary.get("overall_score", 0)
+    session.strengths = summary.get("strengths", [])
+    session.weaknesses = summary.get("weaknesses", [])
+    flag_modified(session, "scores")
+    db.commit()
+
+    if profile:
+        profile.overall_score = summary.get("overall_score", 0)
+        db.commit()
+
+    session_data = _session_out(session, db)
+    print("[DEBUG] Returning session")
+    return {
+        "session": session_data.model_dump(mode="json"),
+        "is_complete": True,
     }
 
 

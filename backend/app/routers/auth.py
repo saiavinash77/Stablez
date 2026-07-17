@@ -1,24 +1,39 @@
 """
 Authentication router.
-Simple JWT-based auth for MVP. Can be swapped for Insforge Auth later.
+Simple JWT-based auth for MVP. Can be swapped for another external auth provider later.
 """
 
 from datetime import datetime, timedelta
-from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
-from jose import jwt, JWTError
+from jose import jwt
 from passlib.context import CryptContext
+from pydantic import BaseModel
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from app.db.session import get_db
 from app.core.config import settings
 from app.models.interview_system import User
+from app.core.deps import get_current_user
+from app.core.exceptions import ConflictException, UnauthorizedException, BadRequestException
+
+limiter = Limiter(key_func=get_remote_address)
 
 router = APIRouter()
-security = HTTPBearer()
 pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
+
+
+class RegisterRequest(BaseModel):
+    email: str
+    password: str
+    name: str
+    role: str
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
 
 
 def create_access_token(user_id: str, email: str, role: str) -> str:
@@ -31,57 +46,29 @@ def create_access_token(user_id: str, email: str, role: str) -> str:
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: Session = Depends(get_db)
-):
-    token = credentials.credentials
-    try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        user_id = payload.get("sub")
-        if not user_id:
-            raise HTTPException(status_code=401, detail="Invalid token")
-        
-        user = db.query(User).filter(User.id == user_id).first()
-        if not user:
-            raise HTTPException(status_code=401, detail="User not found")
-        return user
-    except JWTError:
-        raise HTTPException(status_code=401, detail="Invalid token")
-
-
-def require_role(role: str):
-    def _require_role(user=Depends(get_current_user)):
-        if user.role.value != role and user.role.value != "admin":
-            raise HTTPException(status_code=403, detail=f"Required role: {role}")
-        return user
-    return _require_role
-
-
 # ---------- Public Endpoints ----------
 
 @router.post("/register")
+@limiter.limit("5/minute")  # Limit to 5 registrations per minute per IP
 def register(
-    email: str,
-    password: str,
-    name: str,
-    role: str,  # "candidate" or "recruiter"
+    request: Request,
+    payload: RegisterRequest,
     db: Session = Depends(get_db)
 ):
     # Check if user exists
-    existing = db.query(User).filter(User.email == email).first()
+    existing = db.query(User).filter(User.email == payload.email).first()
     if existing:
-        raise HTTPException(status_code=400, detail="Email already registered")
+        raise ConflictException("Email already registered")
     
     # Create user
     from app.models.interview_system import UserRole
-    user_role = UserRole.candidate if role == "candidate" else UserRole.recruiter
+    user_role = UserRole.candidate if payload.role == "candidate" else UserRole.recruiter
     
     user = User(
-        email=email,
-        name=name,
+        email=payload.email,
+        name=payload.name,
         role=user_role,
-        password_hash=pwd_context.hash(password),
+        password_hash=pwd_context.hash(payload.password),
         email_verified=False,
     )
     
@@ -94,17 +81,18 @@ def register(
 
 
 @router.post("/login")
+@limiter.limit("10/minute")  # Limit to 10 login attempts per minute per IP
 def login(
-    email: str,
-    password: str,
+    request: Request,
+    payload: LoginRequest,
     db: Session = Depends(get_db)
 ):
-    user = db.query(User).filter(User.email == email).first()
+    user = db.query(User).filter(User.email == payload.email).first()
     if not user:
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+        raise UnauthorizedException("Invalid credentials")
     
-    if not user.password_hash or not pwd_context.verify(password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+    if not user.password_hash or not pwd_context.verify(payload.password, user.password_hash):
+        raise UnauthorizedException("Invalid credentials")
     
     token = create_access_token(str(user.id), user.email, user.role.value)
     return {"access_token": token, "token_type": "bearer", "user_id": str(user.id), "role": user.role.value}

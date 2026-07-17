@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.core.deps import get_current_user
 from app.models.interview_system import (
-    User, CandidateProfile, OnboardingConversation, AuditLog
+    User, CandidateProfile, OnboardingConversation, AuditLog, Community, CommunityMembership
 )
 from app.schemas.interview_system import (
     OnboardingStartResponse, OnboardingMessageRequest,
@@ -188,6 +188,8 @@ async def confirm_onboarding(
     profile.linkedin_url = data.get("linkedin_url", "")
     profile.github_url = data.get("github_url", "")
     profile.portfolio_url = data.get("portfolio_url", "")
+    profile.last_company = data.get("last_company", "")  # New field
+    profile.profession = data.get("profession", "")  # New field
     profile.interview_ready = True
 
     # Store full conversation context for interview & agent use
@@ -200,6 +202,91 @@ async def confirm_onboarding(
 
     db.commit()
     db.refresh(profile)
+
+    # ------------------------------
+    # AUTOMATIC COMMUNITY ASSIGNMENT
+    # ------------------------------
+    # Assign to company-based community if last_company is provided
+    if profile.last_company:
+        # Check if community exists
+        company_community = db.query(Community).filter(
+            Community.type == "company",
+            Community.associated_company == profile.last_company,
+        ).first()
+
+        if not company_community:
+            # Create new company community
+            company_slug = profile.last_company.lower().replace(" ", "-")
+            company_community = Community(
+                name=f"{profile.last_company} Laid Off",
+                slug=company_slug,
+                description=f"A community for professionals laid off from {profile.last_company}.",
+                skill_tags=[],
+                type="company",
+                associated_company=profile.last_company,
+            )
+            db.add(company_community)
+            db.commit()
+            db.refresh(company_community)
+
+        # Check if already a member
+        existing_membership = db.query(CommunityMembership).filter(
+            CommunityMembership.user_id == current_user.id,
+            CommunityMembership.community_id == company_community.id,
+        ).first()
+
+        if not existing_membership:
+            # Add membership
+            membership = CommunityMembership(
+                user_id=current_user.id,
+                community_id=company_community.id,
+                role="member",
+            )
+            db.add(membership)
+            # Increment member count
+            company_community.member_count += 1
+            db.commit()
+
+    # Assign to profession-based community if profession is provided
+    if profile.profession:
+        # Check if community exists
+        profession_community = db.query(Community).filter(
+            Community.type == "profession",
+            Community.associated_profession == profile.profession,
+        ).first()
+
+        if not profession_community:
+            # Create new profession community
+            profession_slug = profile.profession.lower().replace(" ", "-")
+            profession_community = Community(
+                name=f"{profile.profession} Community",
+                slug=profession_slug,
+                description=f"A community for {profile.profession} professionals.",
+                skill_tags=[],
+                type="profession",
+                associated_profession=profile.profession,
+            )
+            db.add(profession_community)
+            db.commit()
+            db.refresh(profession_community)
+
+        # Check if already a member
+        existing_membership = db.query(CommunityMembership).filter(
+            CommunityMembership.user_id == current_user.id,
+            CommunityMembership.community_id == profession_community.id,
+        ).first()
+
+        if not existing_membership:
+            # Add membership
+            membership = CommunityMembership(
+                user_id=current_user.id,
+                community_id=profession_community.id,
+                role="member",
+            )
+            db.add(membership)
+            # Increment member count
+            profession_community.member_count += 1
+            db.commit()
 
     # Audit log
     db.add(AuditLog(

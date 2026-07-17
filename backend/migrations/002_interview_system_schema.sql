@@ -1,5 +1,5 @@
 -- Interview System Migration
--- Add these tables to your existing PostgreSQL database (Insforge or existing).
+-- Add these tables to your existing PostgreSQL database.
 -- Run after the existing communities schema is in place.
 
 -- Enable UUID extension

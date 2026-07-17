@@ -1,5 +1,5 @@
 """
-Layoff Rescue — Interview System Pydantic schemas.
+Stablez — Interview System Pydantic schemas.
 """
 
 import uuid
@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Optional, List, Dict, Any
 from enum import Enum
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, EmailStr, HttpUrl, field_validator
 
 
 # ---------- Enums (mirrored for validation) ----------
@@ -87,6 +87,8 @@ class CandidateProfileUpdate(BaseModel):
     linkedin_url: Optional[str] = None
     github_url: Optional[str] = None
     portfolio_url: Optional[str] = None
+    profession: Optional[str] = None
+    last_company: Optional[str] = None
 
 
 # ---------- Onboarding Chat ----------
@@ -129,6 +131,8 @@ class CandidateProfileOut(BaseModel):
     linkedin_url: Optional[str] = None
     github_url: Optional[str] = None
     portfolio_url: Optional[str] = None
+    profession: Optional[str] = None
+    last_company: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -398,3 +402,67 @@ class MessageListOut(BaseModel):
     items: List[MessageOut]
     has_more: bool
     next_cursor: Optional[str] = None
+
+
+# ---------- Communities ----------
+
+class CommunityCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=200)
+    description: str = Field(..., min_length=10, max_length=2000)
+    skill_tags: List[str] = []
+
+class CommunityOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    slug: str
+    description: str
+    skill_tags: List[str]
+    member_count: int
+    created_at: datetime
+
+    is_member: bool = False
+
+class CommunityListOut(BaseModel):
+    items: List[CommunityOut]
+    total: int
+
+class CommunityPostCreate(BaseModel):
+    community_id: uuid.UUID
+    content: str = Field(..., min_length=1, max_length=5000)
+    media_urls: List[str] = []
+
+class PostComment(BaseModel):
+    user_id: str
+    user_name: str
+    content: str
+    created_at: datetime
+
+class CommunityPostOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    community_id: uuid.UUID
+    user_id: uuid.UUID
+    content: str
+    media_urls: List[str]
+    likes_count: int
+    comments_count: int
+    comments: List[PostComment]
+    created_at: datetime
+
+    # Enriched
+    user_name: str = ""
+    user_profession: Optional[str] = None
+    user_last_company: Optional[str] = None
+    community_name: str = ""
+    is_liked: bool = False
+
+class CommunityPostListOut(BaseModel):
+    items: List[CommunityPostOut]
+    total: int
+
+class FeedOut(BaseModel):
+    items: List[CommunityPostOut]
+    total: int

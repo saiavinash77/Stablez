@@ -43,6 +43,8 @@ def _profile_out(profile: CandidateProfile) -> CandidateProfileOut:
         linkedin_url=profile.linkedin_url,
         github_url=profile.github_url,
         portfolio_url=profile.portfolio_url,
+        profession=profile.profession,
+        last_company=profile.last_company,
         created_at=profile.created_at,
         updated_at=profile.updated_at,
         name=profile.user.name if profile.user else "",
@@ -135,6 +137,10 @@ def update_profile(
         profile.portfolio_url = payload.portfolio_url
     if payload.mobile_number is not None:
         profile.mobile_number = payload.mobile_number
+    if payload.profession is not None:
+        profile.profession = payload.profession
+    if payload.last_company is not None:
+        profile.last_company = payload.last_company
     
     db.commit()
     db.refresh(profile)

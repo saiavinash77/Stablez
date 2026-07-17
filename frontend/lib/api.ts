@@ -1,24 +1,25 @@
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-type ApiRecord = Record<string, any>;
-type AuthResponse = { access_token: string; user_id: string; role: string };
-type ListResponse<T = ApiRecord> = { items: T[]; total: number };
-type InterviewSession = ApiRecord & {
-  id: string;
-  type: string;
-  status: string;
-  questions?: ApiRecord[];
-};
-type Scorecard = ApiRecord & {
-  overall_score: number;
-  max_score: number;
-  scores?: ApiRecord;
-  strengths?: string[];
-  weaknesses?: string[];
-  suggested_improvements?: string[];
-  recommended_role_fit?: string;
-  transcript?: ApiRecord[];
-};
+import type {
+  AuthResponse,
+  ListResponse,
+  InterviewSession,
+  Scorecard,
+  CandidateProfile,
+  RecruiterProfile,
+  Community,
+  CommunityPost,
+  JobCampaign,
+  JobPosting,
+  AgentConversation,
+  Message,
+  OnboardingConversation,
+  VoiceInterviewResponse,
+  VoiceAnswerResponse,
+  StorageUpload,
+  RecruiterAnalytics,
+  UpskillingRecommendation,
+} from "@/types";
 
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -50,14 +51,18 @@ async function handle<T>(res: Response): Promise<T> {
 export const api = {
   // Auth
   register: async (email: string, password: string, name: string, role: string) => {
-    const res = await fetch(`${API_BASE}/api/auth/register?email=${encodeURIComponent(email)}&password=${encodeURIComponent(password)}&name=${encodeURIComponent(name)}&role=${role}`, {
+    const res = await fetch(`${API_BASE}/api/auth/register`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, name, role }),
     });
     return handle<AuthResponse>(res);
   },
   login: async (email: string, password: string) => {
-    const res = await fetch(`${API_BASE}/api/auth/login?email=${encodeURIComponent(email)}&password=${encodeURIComponent(password)}`, {
+    const res = await fetch(`${API_BASE}/api/auth/login`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
     });
     return handle<AuthResponse>(res);
   },
@@ -67,29 +72,34 @@ export const api = {
   },
 
   // Candidate Onboarding
-  onboarding: async (payload: any) => {
+  onboarding: async (payload: Partial<CandidateProfile>) => {
     const res = await fetch(`${API_BASE}/api/candidates/onboarding`, {
       method: "POST",
       headers: await authHeaders(),
       body: JSON.stringify(payload),
     });
-    return handle<ApiRecord>(res);
+    return handle<CandidateProfile>(res);
   },
   getProfile: async () => {
     const res = await fetch(`${API_BASE}/api/candidates/me`, { headers: await authHeaders() });
-    return handle<ApiRecord>(res);
+    return handle<CandidateProfile>(res);
   },
-  updateProfile: async (payload: any) => {
+  updateProfile: async (payload: Partial<CandidateProfile>) => {
     const res = await fetch(`${API_BASE}/api/candidates/me`, {
       method: "PUT",
       headers: await authHeaders(),
       body: JSON.stringify(payload),
     });
-    return handle<ApiRecord>(res);
+    return handle<CandidateProfile>(res);
   },
   getDashboard: async () => {
     const res = await fetch(`${API_BASE}/api/candidates/dashboard`, { headers: await authHeaders() });
-    return handle<ApiRecord>(res);
+    return handle<{
+      profile: CandidateProfile | null;
+      interview_count: number;
+      latest_score: number | null;
+      interviews: any[];
+    }>(res);
   },
   uploadDocument: async (file: File, kind: "resume" | "layoff_proof" | "document") => {
     const formData = new FormData();
@@ -100,7 +110,7 @@ export const api = {
       headers: await bearerHeaders(),
       body: formData,
     });
-    return handle<{ bucket: string; key: string; url: string; size: number; mime_type: string }>(res);
+    return handle<StorageUpload>(res);
   },
 
   // Interviews
@@ -143,18 +153,71 @@ export const api = {
       method: "POST",
       headers: await authHeaders(),
     });
-    return handle<ApiRecord>(res);
+    return handle<RecruiterProfile>(res);
   },
-  searchCandidates: async (params?: { skills?: string; min_score?: number }) => {
+  searchCandidates: async (params?: {
+    skills?: string;
+    min_score?: number;
+    max_score?: number;
+    role?: string;
+    experience_level?: string;
+    layoff_recency?: string;
+    desired_role?: string;
+    sort_by?: string;
+    sort_order?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
     const qs = new URLSearchParams();
     if (params?.skills) qs.set("skills", params.skills);
-    if (params?.min_score) qs.set("min_score", String(params.min_score));
+    if (params?.min_score !== undefined) qs.set("min_score", String(params.min_score));
+    if (params?.max_score !== undefined) qs.set("max_score", String(params.max_score));
+    if (params?.role) qs.set("role", params.role);
+    if (params?.experience_level) qs.set("experience_level", params.experience_level);
+    if (params?.layoff_recency) qs.set("layoff_recency", params.layoff_recency);
+    if (params?.desired_role) qs.set("desired_role", params.desired_role);
+    if (params?.sort_by) qs.set("sort_by", params.sort_by);
+    if (params?.sort_order) qs.set("sort_order", params.sort_order);
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.offset) qs.set("offset", String(params.offset));
     const res = await fetch(`${API_BASE}/api/recruiters/candidates?${qs}`, { headers: await authHeaders() });
-    return handle<ListResponse<ApiRecord>>(res);
+    return handle<ListResponse<CandidateProfile>>(res);
   },
+  // In-app Messaging
+  sendMessage: async (receiverId: string, content: string) => {
+    const res = await fetch(`${API_BASE}/api/messages`, {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({ receiver_id: receiverId, content }),
+    });
+    return handle<Message>(res);
+  },
+  getConversation: async (otherUserId: string, limit = 50, offset = 0) => {
+    const res = await fetch(
+      `${API_BASE}/api/messages/conversation/${otherUserId}?limit=${limit}&offset=${offset}`,
+      { headers: await authHeaders() }
+    );
+    return handle<ListResponse<Message>>(res);
+  },
+  listConversations: async () => {
+    const res = await fetch(`${API_BASE}/api/messages/conversations`, { headers: await authHeaders() });
+    return handle<ListResponse<Message>>(res);
+  },
+  markAsRead: async (messageId: string) => {
+    const res = await fetch(`${API_BASE}/api/messages/${messageId}/read`, {
+      method: "PUT",
+      headers: await authHeaders(),
+    });
+    return handle<Message>(res);
+  },
+  getUnreadCount: async () => {
+    const res = await fetch(`${API_BASE}/api/messages/unread/count`, { headers: await authHeaders() });
+    return handle<{ count: number }>(res);
+  },
+
   getCandidate: async (id: string) => {
     const res = await fetch(`${API_BASE}/api/recruiters/candidates/${id}`, { headers: await authHeaders() });
-    return handle<ApiRecord>(res);
+    return handle<CandidateProfile>(res);
   },
   addToShortlist: async (candidateId: string, notes?: string) => {
     const res = await fetch(`${API_BASE}/api/recruiters/shortlist`, {
@@ -162,15 +225,15 @@ export const api = {
       headers: await authHeaders(),
       body: JSON.stringify({ candidate_id: candidateId, notes }),
     });
-    return handle<ApiRecord>(res);
+    return handle<CandidateProfile>(res);
   },
   getShortlist: async () => {
     const res = await fetch(`${API_BASE}/api/recruiters/shortlist`, { headers: await authHeaders() });
-    return handle<ListResponse<ApiRecord>>(res);
+    return handle<ListResponse<CandidateProfile>>(res);
   },
   getAnalytics: async () => {
     const res = await fetch(`${API_BASE}/api/recruiters/analytics`, { headers: await authHeaders() });
-    return handle<ApiRecord>(res);
+    return handle<RecruiterAnalytics>(res);
   },
   sendInvite: async (candidateId: string, type: string = "second_round") => {
     const res = await fetch(`${API_BASE}/api/interviews/invite/${candidateId}?interview_type=${type}`, {
@@ -179,11 +242,52 @@ export const api = {
     });
     return handle<InterviewSession>(res);
   },
+  createCampaign: async (title: string, agentDomain: string, agentPersona: string, customInstructions?: string, focusSkills: string[] = []) => {
+    const res = await fetch(`${API_BASE}/api/recruiters/campaigns`, {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({
+        title,
+        agent_domain: agentDomain,
+        agent_persona: agentPersona,
+        custom_instructions: customInstructions,
+        focus_skills: focusSkills
+      })
+    });
+    return handle<JobCampaign>(res);
+  },
+  listCampaigns: async () => {
+    const res = await fetch(`${API_BASE}/api/recruiters/campaigns`, { headers: await authHeaders() });
+    return handle<ListResponse<JobCampaign>>(res);
+  },
+  getCampaign: async (id: string) => {
+    const res = await fetch(`${API_BASE}/api/recruiters/campaigns/${id}`, { headers: await authHeaders() });
+    return handle<{
+      campaign: JobCampaign;
+      leaderboard: Array<{
+        id: string;
+        candidate_id: string;
+        candidate_name: string;
+        candidate_email: string;
+        status: string;
+        overall_score: number | null;
+        created_at: string;
+      }>;
+    }>(res);
+  },
+  bulkInvite: async (campaignId: string, candidateIds: string[]) => {
+    const res = await fetch(`${API_BASE}/api/recruiters/campaigns/${campaignId}/invite`, {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify(candidateIds)
+    });
+    return handle<{ status: string; invited_count: number }>(res);
+  },
 
   // Agent
   getAgentConversation: async () => {
     const res = await fetch(`${API_BASE}/api/agents/conversation`, { headers: await authHeaders() });
-    return handle<ApiRecord>(res);
+    return handle<AgentConversation>(res);
   },
   sendAgentMessage: async (message: string) => {
     const res = await fetch(`${API_BASE}/api/agents/message`, {
@@ -191,17 +295,17 @@ export const api = {
       headers: await authHeaders(),
       body: JSON.stringify({ message }),
     });
-    return handle<ApiRecord>(res);
+    return handle<AgentConversation>(res);
   },
   getRecommendations: async () => {
     const res = await fetch(`${API_BASE}/api/agents/recommendations`, { headers: await authHeaders() });
-    return handle<ApiRecord>(res);
+    return handle<{ recommendations: UpskillingRecommendation[]; weak_skills: string[] }>(res);
   },
 
   // Jobs
   listJobs: async () => {
     const res = await fetch(`${API_BASE}/api/jobs`);
-    return handle<ListResponse<ApiRecord>>(res);
+    return handle<ListResponse<JobPosting>>(res);
   },
 
   // Onboarding Chat
@@ -220,9 +324,11 @@ export const api = {
     });
     return handle<{
       ai_message: string;
-      extracted_data: ApiRecord;
+      extracted_data: Record<string, unknown>;
       is_complete: boolean;
-      summary?: ApiRecord;
+      summary?: Record<string, unknown>;
+      topics_covered?: string[];
+      topics_remaining?: string[];
     }>(res);
   },
   confirmOnboarding: async (conversationId: string) => {
@@ -235,21 +341,21 @@ export const api = {
   },
 
   // Voice Interview
-  startVoiceInterview: async (type: string) => {
+  startVoiceInterview: async (type: string, sessionId?: string) => {
     const res = await fetch(`${API_BASE}/api/interviews/start-voice`, {
       method: "POST",
       headers: await authHeaders(),
-      body: JSON.stringify({ type }),
+      body: JSON.stringify({ type, session_id: sessionId }),
     });
-    return handle<{
-      session: ApiRecord;
-      current_question_text: string;
-      current_question_audio: string | null;
-    }>(res);
+    return handle<VoiceInterviewResponse>(res);
   },
-  submitVoiceAnswer: async (sessionId: string, audioBlob: Blob) => {
+  submitVoiceAnswer: async (sessionId: string, audioOrText: Blob | string) => {
     const formData = new FormData();
-    formData.append("audio", audioBlob, "answer.webm");
+    if (typeof audioOrText === "string") {
+      formData.append("text", audioOrText);
+    } else {
+      formData.append("audio", audioOrText, "answer.webm");
+    }
     const token = localStorage.getItem("access_token");
     const res = await fetch(
       `${API_BASE}/api/interviews/${sessionId}/voice-answer`,
@@ -259,15 +365,94 @@ export const api = {
         body: formData,
       }
     );
-    return handle<{
-      session: ApiRecord;
-      transcript_text: string;
-      evaluation: ApiRecord;
-      next_question_text: string | null;
-      next_question_audio: string | null;
-      is_complete: boolean;
-      error?: string;
-    }>(res);
+    return handle<VoiceAnswerResponse>(res);
+  },
+  finishInterviewEarly: async (sessionId: string) => {
+    const res = await fetch(`${API_BASE}/api/interviews/${sessionId}/finish`, {
+      method: "POST",
+      headers: await authHeaders(),
+    });
+    return handle<{ session: InterviewSession; is_complete: boolean }>(res);
+  },
+  getAIRecommendations: async (query: string) => {
+    const res = await fetch(`${API_BASE}/api/recruiters/recommendations`, {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({ query }),
+    });
+    return handle<any>(res);
+  },
+  // Communities
+  listCommunities: async (search?: string) => {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : "";
+    const res = await fetch(`${API_BASE}/api/communities${qs}`, { headers: await authHeaders() });
+    return handle<ListResponse<Community>>(res);
+  },
+  createCommunity: async (name: string, description: string, skillTags: string[] = []) => {
+    const res = await fetch(`${API_BASE}/api/communities`, {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({ name, description, skill_tags: skillTags }),
+    });
+    return handle<Community>(res);
+  },
+  getCommunity: async (id: string) => {
+    const res = await fetch(`${API_BASE}/api/communities/${id}`, { headers: await authHeaders() });
+    return handle<Community>(res);
+  },
+  joinCommunity: async (id: string) => {
+    const res = await fetch(`${API_BASE}/api/communities/${id}/join`, {
+      method: "POST",
+      headers: await authHeaders(),
+    });
+    return handle<Community>(res);
+  },
+  leaveCommunity: async (id: string) => {
+    const res = await fetch(`${API_BASE}/api/communities/${id}/leave`, {
+      method: "POST",
+      headers: await authHeaders(),
+    });
+    return handle<Community>(res);
+  },
+  listPosts: async (communityId: string, limit = 20, offset = 0) => {
+    const res = await fetch(
+      `${API_BASE}/api/communities/${communityId}/posts?limit=${limit}&offset=${offset}`,
+      { headers: await authHeaders() }
+    );
+    return handle<ListResponse<CommunityPost>>(res);
+  },
+  createPost: async (communityId: string, content: string, mediaUrls: string[] = []) => {
+    const res = await fetch(`${API_BASE}/api/communities/posts`, {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({ community_id: communityId, content, media_urls: mediaUrls }),
+    });
+    return handle<CommunityPost>(res);
+  },
+  toggleLike: async (postId: string) => {
+    const res = await fetch(`${API_BASE}/api/communities/posts/${postId}/like`, {
+      method: "POST",
+      headers: await authHeaders(),
+    });
+    return handle<CommunityPost>(res);
+  },
+  addComment: async (postId: string, content: string) => {
+    const res = await fetch(
+      `${API_BASE}/api/communities/posts/${postId}/comment?content=${encodeURIComponent(content)}`,
+      { method: "POST", headers: await authHeaders() }
+    );
+    return handle<CommunityPost>(res);
+  },
+  getFeed: async (limit = 20, offset = 0) => {
+    const res = await fetch(
+      `${API_BASE}/api/communities/feed?limit=${limit}&offset=${offset}`,
+      { headers: await authHeaders() }
+    );
+    return handle<ListResponse<CommunityPost>>(res);
+  },
+  suggestCommunities: async () => {
+    const res = await fetch(`${API_BASE}/api/communities/suggest`, { headers: await authHeaders() });
+    return handle<ListResponse<Community>>(res);
   },
 };
 

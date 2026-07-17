@@ -9,41 +9,43 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     # App
-    APP_NAME: str = "Layoff Rescue Platform"
+    APP_NAME: str = "Stablez"
     DEBUG: bool = False
     
     # Database
-    DATABASE_URL: str = "postgresql://user:pass@localhost:5432/layoff_rescue"
+    DATABASE_URL: str = "postgresql://user:pass@localhost:5432/stablez_db"
     
-    # Auth (Insforge or custom JWT)
+    # Auth (custom JWT)
     SECRET_KEY: str = "change-me-in-production"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 1 day
-    INSFORGE_AUTH_JWKS_URL: str = ""
-    INSFORGE_AUTH_AUDIENCE: str = ""
     
     # AI / NVIDIA NIM
     NVIDIA_NIM_API_KEY: str = ""
     NVIDIA_NIM_MODEL: str = "meta/llama-3.1-8b-instruct"
     NVIDIA_NIM_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
     AI_DEMO_MODE: bool = False
+    
+    # Headroom proxy settings
+    HEADROOM_ENABLED: bool = False
+    HEADROOM_PROXY_BASE_URL: str = ""
+    HEADROOM_API_KEY: str = ""
+    HEADROOM_MODEL: str = ""
 
     # Voice Interview (Deepgram STT + ElevenLabs TTS)
     DEEPGRAM_API_KEY: str = ""
     ELEVENLABS_API_KEY: str = ""
     ELEVENLABS_VOICE_ID: str = "21m00Tcm4TlvDq8ikWAM"  # Rachel voice
     
-    # File Storage (Insforge Storage or S3)
-    STORAGE_BUCKET: str = "layoff-rescue-uploads"
+    # File Storage (S3-compatible or other object storage)
+    STORAGE_BUCKET: str = "stablez-uploads"
     STORAGE_ENDPOINT: str = ""
     STORAGE_ACCESS_KEY: str = ""
     STORAGE_SECRET_KEY: str = ""
-    INSFORGE_API_KEY: str = ""
-    INSFORGE_API_BASE_URL: str = ""
     
     # Email
     RESEND_API_KEY: str = ""
-    FROM_EMAIL: str = "noreply@layoffrescue.com"
+    FROM_EMAIL: str = "noreply@stablez.com"
 
     @field_validator("DEBUG", "AI_DEMO_MODE", mode="before")
     @classmethod

@@ -1,65 +1,42 @@
 """
-Onboarding Chat Service — AI-driven conversational onboarding.
+Onboarding Chat Service — Strict, short, sequenced question-based onboarding.
 
-Uses NVIDIA NIM (same as interview service) to drive a natural conversation
-that collects candidate details one question at a time.
+The AI asks exactly 8 questions, in strict order. No deviation. No extra chat.
+Each question is SHORT (1 sentence). The candidate answers. The AI extracts
+structured data and immediately asks the next question.
 """
 
 import json
 from typing import List, Dict, Any
 import httpx
+import re
 
 from app.core.config import settings
 
 
-ONBOARDING_SYSTEM_PROMPT = """You are a friendly, professional onboarding assistant for Layoff Rescue — a platform that helps laid-off professionals find their next role through AI-powered interviews.
+# Exact questions to ask in order
+QUESTIONS = [
+    "What was your last company?",
+    "What's your profession? (e.g., Frontend Developer, ML Engineer, Cloud Engineer)",
+    "What's your highest education? (School, degree, graduation year)",
+    "Tell me about your work history — where have you worked and what did you do?",
+    "Any projects you're proud of? (Name, what you built, tech stack)",
+    "What are your strongest skills? And what are you currently learning?",
+    "What role are you looking for next?",
+    "Your LinkedIn, GitHub, or portfolio links?"
+]
 
-Your job is to have a natural conversation with the candidate to collect their profile details. Ask ONE question at a time. Be warm, supportive, and encouraging — remember these are people who just lost their jobs.
-
-You need to collect ALL of the following information through conversation:
-1. Education (school, degree, graduation year) — can be multiple entries
-2. Work experience / past roles (company, title, duration, what they did) — can be multiple
-3. Projects they've built (name, tech stack, description, links)
-4. Skills — ask them to self-rate into: strong skills, mid-level skills, and skills they want to improve
-5. Why they were laid off / their current situation
-6. What role they're looking for next
-7. LinkedIn URL (optional)
-8. GitHub URL (optional)
-9. Portfolio URL (optional)
-
-Rules:
-1. Ask ONE question at a time. Never ask multiple questions.
-2. Be conversational and natural. Don't sound like a form.
-3. Show empathy when they talk about being laid off.
-4. After each response, extract any structured data from what they said.
-5. Keep track of what you've already collected and what's remaining.
-6. When you have enough information on ALL topics, set is_complete to true.
-7. Don't ask for resume or layoff proof uploads — those are handled separately.
-8. If they give multiple items (e.g., multiple jobs), acknowledge each one.
-9. Use their name in responses to feel personal.
-
-Candidate's name: {candidate_name}
-
-You MUST respond with valid JSON in this exact format:
-{{
-  "response": "Your conversational message to the candidate",
-  "extracted": {{
-    "education": [{{"school": "", "degree": "", "year": 0}}],
-    "past_roles": [{{"company": "", "title": "", "duration": "", "description": ""}}],
-    "projects": [{{"name": "", "tech_stack": [], "description": "", "link": ""}}],
-    "skills": {{"strong": [], "mid": [], "weak": []}},
-    "layoff_reason": "",
-    "desired_role": "",
-    "linkedin_url": "",
-    "github_url": "",
-    "portfolio_url": ""
-  }},
-  "is_complete": false,
-  "topics_covered": ["education", "experience"],
-  "topics_remaining": ["projects", "skills", "layoff_reason", "desired_role", "links"]
-}}
-
-IMPORTANT: In the "extracted" field, only include data that has ACTUALLY been mentioned by the candidate. Use null or empty values for things not yet discussed. Each response should include ALL extracted data accumulated so far (not just from the latest message)."""
+# Topics corresponding to each question
+TOPICS = [
+    "last_company",
+    "profession",
+    "education",
+    "past_roles",
+    "projects",
+    "skills",
+    "desired_role",
+    "links"
+]
 
 
 class OnboardingService:
@@ -68,9 +45,77 @@ class OnboardingService:
         self.model = settings.NVIDIA_NIM_MODEL
         self.base_url = settings.NVIDIA_NIM_BASE_URL
 
-    async def _call_llm(self, messages: List[Dict[str, str]], temperature: float = 0.7) -> dict:
-        """Call NVIDIA NIM. Same pattern as AIInterviewService."""
-        if settings.AI_DEMO_MODE or not self.api_key:
+    def _get_current_question_index(self, conversation_history: List[Dict[str, str]]) -> int:
+        """Calculate which question we're on by counting AI messages (each question is an AI message)."""
+        ai_message_count = 0
+        for msg in conversation_history:
+            if msg.get("role") == "ai":
+                ai_message_count += 1
+        return ai_message_count  # First AI message is question 0
+
+    def _demo_extract_data(self, question_index: int, answer: str, current_extracted: Dict[str, Any]) -> Dict[str, Any]:
+        """Simple demo mode extraction logic (no AI required)."""
+        extracted = current_extracted.copy()
+
+        if question_index == 0:  # Last company
+            extracted["last_company"] = answer.strip()
+        elif question_index == 1:  # Profession
+            extracted["profession"] = answer.strip()
+        elif question_index == 2:  # Education
+            # Simple extraction: try to find school, degree, year
+            year_match = re.search(r'(\d{4})', answer)
+            year = int(year_match.group(1)) if year_match else 2024
+            extracted["education"] = [{
+                "school": answer.strip(),
+                "degree": "Degree",
+                "year": year
+            }]
+        elif question_index == 3:  # Past roles
+            extracted["past_roles"] = [{
+                "company": answer.strip(),
+                "title": "Role",
+                "duration": "2020 - 2024",
+                "description": answer.strip()
+            }]
+        elif question_index == 4:  # Projects
+            tech_stack = []
+            # Try to split by commas for tech stack
+            if "," in answer:
+                parts = answer.split(",")
+                tech_stack = [p.strip() for p in parts[1:]] if len(parts) > 1 else []
+            extracted["projects"] = [{
+                "name": answer.strip().split(",")[0].strip(),
+                "tech_stack": tech_stack,
+                "description": answer.strip(),
+                "link": ""
+            }]
+        elif question_index == 5:  # Skills
+            # Split by commas
+            skills_list = [s.strip() for s in answer.split(",") if s.strip()]
+            mid_point = len(skills_list) // 2
+            extracted["skills"] = {
+                "strong": skills_list[:mid_point] if skills_list else [],
+                "mid": skills_list[mid_point:mid_point + 1] if len(skills_list) > mid_point else [],
+                "weak": skills_list[mid_point + 1:] if len(skills_list) > mid_point + 1 else []
+            }
+        elif question_index == 6:  # Desired role
+            extracted["desired_role"] = answer.strip()
+        elif question_index == 7:  # Links
+            # Simple link extraction
+            links = answer.split()
+            for link in links:
+                if "linkedin" in link.lower():
+                    extracted["linkedin_url"] = link
+                elif "github" in link.lower():
+                    extracted["github_url"] = link
+                elif link.startswith("http"):
+                    extracted["portfolio_url"] = link
+
+        return extracted
+
+    async def _call_llm(self, messages: List[Dict[str, str]], temperature: float = 0.3) -> dict:
+        """Call NVIDIA NIM."""
+        if not settings.AI_DEMO_MODE and not self.api_key:
             raise RuntimeError("NVIDIA NIM API key is not configured")
 
         headers = {
@@ -100,13 +145,8 @@ class OnboardingService:
             raise
 
     def get_welcome_message(self, candidate_name: str) -> str:
-        """Return the initial greeting."""
-        return (
-            f"Welcome, {candidate_name}! Great to have you here. "
-            f"I'll be helping you set up your profile — this should take about 10 minutes. "
-            f"I'll ask you questions one at a time so it feels natural.\n\n"
-            f"Let's start with your education — where did you study and what degree did you earn?"
-        )
+        """Return the first question directly. No fluff."""
+        return f"Hi {candidate_name}! {QUESTIONS[0]}"
 
     async def process_message(
         self,
@@ -115,38 +155,101 @@ class OnboardingService:
         candidate_message: str,
         current_extracted: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """Process a candidate message and return AI response + extracted data."""
-        system_prompt = ONBOARDING_SYSTEM_PROMPT.format(candidate_name=candidate_name)
+        """Process a candidate message and return the next question."""
+        question_index = self._get_current_question_index(conversation_history)
+
+        # Demo mode: use hardcoded questions and simple extraction
+        if settings.AI_DEMO_MODE:
+            # Extract data for current question
+            extracted = self._demo_extract_data(question_index, candidate_message, current_extracted)
+            # Calculate next question index
+            next_question_index = question_index + 1
+            is_complete = next_question_index >= len(QUESTIONS)
+
+            if is_complete:
+                response = "That's everything! Here's a summary of what we captured."
+            else:
+                response = QUESTIONS[next_question_index]
+
+            topics_covered = TOPICS[:next_question_index]
+            topics_remaining = TOPICS[next_question_index:]
+
+            return {
+                "response": response,
+                "extracted": extracted,
+                "is_complete": is_complete,
+                "topics_covered": topics_covered,
+                "topics_remaining": topics_remaining,
+            }
+
+        # Non-demo mode: use LLM
+        system_prompt = """You are the onboarding assistant for Stablez. Your ONLY job is to ask 8 short questions in strict order and extract structured data from the candidate's answers. Be warm but CONCISE. Never add extra commentary, stories, or explanations.
+
+## THE EXACT 8 QUESTIONS (ask in this exact order):
+1. "What was your last company?"
+2. "What's your profession? (e.g., Frontend Developer, ML Engineer, Cloud Engineer)"
+3. "What's your highest education? (School, degree, graduation year)"
+4. "Tell me about your work history — where have you worked and what did you do?"
+5. "Any projects you're proud of? (Name, what you built, tech stack)"
+6. "What are your strongest skills? And what are you currently learning?"
+7. "What role are you looking for next?"
+8. "Your LinkedIn, GitHub, or portfolio links?"
+
+## STRICT RULES:
+1. You MUST ask the questions in the exact order above.
+2. Keep your response SHORT — 1 sentence max.
+3. After question 8, say: "That's everything! Here's a summary of what we captured." and set is_complete to true.
+
+## RESPONSE FORMAT — you MUST return valid JSON:
+{
+  "response": "Your short question here",
+  "extracted": {
+    "last_company": "",
+    "profession": "",
+    "education": [{"school": "", "degree": "", "year": 0}],
+    "past_roles": [{"company": "", "title": "", "duration": "", "description": ""}],
+    "projects": [{"name": "", "tech_stack": [], "description": "", "link": ""}],
+    "skills": {"strong": [], "mid": [], "weak": []},
+    "layoff_reason": "",
+    "desired_role": "",
+    "linkedin_url": "",
+    "github_url": "",
+    "portfolio_url": ""
+  },
+  "is_complete": false,
+  "topics_covered": [],
+  "topics_remaining": []
+}
+"""
 
         messages = [{"role": "system", "content": system_prompt}]
 
-        # Add context about what's been extracted so far
         if current_extracted:
             messages.append({
                 "role": "system",
                 "content": f"Data collected so far: {json.dumps(current_extracted)}"
             })
 
-        # Add conversation history
         for msg in conversation_history:
             role = "assistant" if msg["role"] == "ai" else "user"
             messages.append({"role": role, "content": msg["content"]})
 
-        # Add latest message
         messages.append({"role": "user", "content": candidate_message})
 
         try:
-            result = await self._call_llm(messages, temperature=0.7)
+            result = await self._call_llm(messages, temperature=0.3)
         except Exception as e:
             print(f"Onboarding process_message failed: {e}")
             return {
-                "response": "I'm having a little trouble right now. Could you repeat that?",
+                "response": "Could you repeat that?",
                 "extracted": current_extracted,
                 "is_complete": False,
+                "topics_covered": [],
+                "topics_remaining": [],
             }
 
         return {
-            "response": result.get("response", "Could you tell me more?"),
+            "response": result.get("response", "Next question:"),
             "extracted": result.get("extracted", current_extracted),
             "is_complete": result.get("is_complete", False),
             "topics_covered": result.get("topics_covered", []),

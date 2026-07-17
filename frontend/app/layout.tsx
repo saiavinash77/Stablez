@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { GeistSans } from "geist/font/sans";
 import "./globals.css";
-
-const inter = Inter({ subsets: ["latin"] });
+import AppShell from "@/components/ui/AppShell";
+import { ThemeProvider } from "@/contexts/ThemeContext";
+import { ToastProvider } from "@/components/ui/Toast";
 
 export const metadata: Metadata = {
-  title: "Layoff Rescue — AI Hiring Platform",
-  description: "Verified, pre-interviewed talent for recruiters. AI-powered interviews for laid-off professionals.",
+  title: "Stablez — Verified Talent, Transparent Scores",
+  description: "The next door for laid-off talent. AI-powered interviews, transparent scorecards, and direct recruiter matching.",
 };
 
 export default function RootLayout({
@@ -15,8 +16,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <body className={inter.className}>{children}</body>
+    <html lang="en" suppressHydrationWarning>
+      <body className={GeistSans.className} suppressHydrationWarning>
+        <ThemeProvider defaultTheme="dark">
+          <ToastProvider>
+            <AppShell>{children}</AppShell>
+          </ToastProvider>
+        </ThemeProvider>
+      </body>
     </html>
   );
 }

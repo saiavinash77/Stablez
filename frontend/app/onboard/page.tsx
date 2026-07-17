@@ -14,6 +14,25 @@ type Message = {
 
 type Summary = Record<string, any>;
 
+const TOTAL_TOPICS = [
+  "education",
+  "past_roles",
+  "projects",
+  "skills",
+  "layoff_reason",
+  "desired_role",
+  "links",
+];
+
+const COMFORT_MESSAGES = [
+  "Just getting started — you've got this!",
+  "Nice, you're on a roll!",
+  "You're doing great, keep going!",
+  "Almost there — just a couple more things!",
+  "So close! Just one more thing to wrap up.",
+  "Last question! 🎉",
+];
+
 export default function OnboardPage() {
   const router = useRouter();
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -30,6 +49,21 @@ export default function OnboardPage() {
   const [confirming, setConfirming] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [uploadingFile, setUploadingFile] = useState<string | null>(null);
+  const [topicsCovered, setTopicsCovered] = useState<string[]>([]);
+  const [topicsRemaining, setTopicsRemaining] = useState<string[]>(TOTAL_TOPICS);
+  const [questionCount, setQuestionCount] = useState(0);
+
+  // Calculate progress
+  const totalTopics = topicsCovered.length + topicsRemaining.length || 1;
+  const completedTopics = topicsCovered.length;
+  const progress = Math.min(100, Math.round((completedTopics / totalTopics) * 100));
+  
+  // Pick a comfort message based on progress
+  const comfortIndex = Math.min(
+    COMFORT_MESSAGES.length - 1,
+    Math.floor((completedTopics / totalTopics) * COMFORT_MESSAGES.length)
+  );
+  const comfortMessage = COMFORT_MESSAGES[comfortIndex] || "Let's get to know you!";
 
   // Initialize conversation
   useEffect(() => {
@@ -39,11 +73,12 @@ export default function OnboardPage() {
         setConversationId(res.conversation_id);
         setMessages([{ role: "ai", content: res.ai_message }]);
       } catch (err: any) {
+        console.error("Onboarding init error:", err.message);
         if (err.message?.includes("Profile already completed")) {
           router.push("/candidate/dashboard");
           return;
         }
-        setError(err.message || "Failed to start onboarding");
+        setError(err.message || "Failed to start onboarding. Please try again.");
       } finally {
         setInitializing(false);
       }
@@ -74,10 +109,12 @@ export default function OnboardPage() {
 
     try {
       const res = await api.sendOnboardingMessage(conversationId, userMsg);
-      setMessages((prev) => [
-        ...prev,
-        { role: "ai", content: res.ai_message },
-      ]);
+      setMessages((prev) => [...prev, { role: "ai", content: res.ai_message }]);
+      setQuestionCount((prev) => prev + 1);
+
+      if (res.topics_covered) setTopicsCovered(res.topics_covered);
+      if (res.topics_remaining) setTopicsRemaining(res.topics_remaining);
+
       if (res.is_complete) {
         setIsComplete(true);
         setSummary(res.summary || null);
@@ -146,6 +183,9 @@ export default function OnboardPage() {
     setIsComplete(false);
     setSummary(null);
     setConversationId(null);
+    setTopicsCovered([]);
+    setTopicsRemaining(TOTAL_TOPICS);
+    setQuestionCount(0);
     setInitializing(true);
     try {
       const res = await api.startOnboarding();
@@ -158,13 +198,48 @@ export default function OnboardPage() {
     }
   };
 
-  // --- Loading screen ---
-  if (initializing) {
+  const handleExit = () => {
+    if (confirm("Are you sure you want to exit? Your progress will be saved and you can resume later.")) {
+      router.push("/candidate/dashboard");
+    }
+  };
+
+  // --- Loading screen or error state ---
+  if (initializing || (!conversationId && error)) {
     return (
       <div className="onboard-page">
         <div className="onboard-loading">
-          <div className="onboard-loading-orb" />
-          <p>Setting things up for you...</p>
+          {error ? (
+            <>
+              <p className="text-red-500 mb-3">{error}</p>
+              <button
+                onClick={() => {
+                  setError("");
+                  setInitializing(true);
+                  const retry = async () => {
+                    try {
+                      const res = await api.startOnboarding();
+                      setConversationId(res.conversation_id);
+                      setMessages([{ role: "ai", content: res.ai_message }]);
+                    } catch (err: any) {
+                      setError(err.message || "Failed to start onboarding");
+                    } finally {
+                      setInitializing(false);
+                    }
+                  };
+                  retry();
+                }}
+                className="px-5 py-2 bg-amber-500 text-white text-sm font-medium rounded-lg hover:bg-amber-600"
+              >
+                Try Again
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="onboard-loading-orb" />
+              <p>Setting things up for you...</p>
+            </>
+          )}
         </div>
       </div>
     );
@@ -178,16 +253,16 @@ export default function OnboardPage() {
           <div className="onboard-header">
             <div className="onboard-logo">
               <div className="onboard-logo-dot" />
-              <span>Layoff Rescue</span>
+              <span>Stablez</span>
             </div>
           </div>
 
           <div className="onboard-summary-wrap">
             <div className="onboard-summary-card">
-              <h2>Here is your profile summary</h2>
+              <h2>Profile Summary</h2>
               <p className="onboard-summary-sub">
                 Review everything below. If it looks good, confirm to save your
-                profile.
+                profile and start interviewing.
               </p>
 
               {summary.education && summary.education.length > 0 && (
@@ -228,48 +303,31 @@ export default function OnboardPage() {
                   <h3>⚡ Skills</h3>
                   {summary.skills.strong?.length > 0 && (
                     <div className="onboard-skill-group">
-                      <span className="onboard-skill-label onboard-skill-strong">
-                        Strong
-                      </span>
+                      <span className="onboard-skill-label onboard-skill-strong">Strong</span>
                       <div className="onboard-skill-tags">
                         {summary.skills.strong.map((s: string, i: number) => (
-                          <span key={i} className="onboard-tag onboard-tag-strong">
-                            {s}
-                          </span>
+                          <span key={i} className="onboard-tag onboard-tag-strong">{s}</span>
                         ))}
                       </div>
                     </div>
                   )}
                   {summary.skills.mid?.length > 0 && (
                     <div className="onboard-skill-group">
-                      <span className="onboard-skill-label onboard-skill-mid">
-                        Mid-level
-                      </span>
+                      <span className="onboard-skill-label onboard-skill-mid">Mid</span>
                       <div className="onboard-skill-tags">
                         {summary.skills.mid.map((s: string, i: number) => (
-                          <span key={i} className="onboard-tag onboard-tag-mid">
-                            {s}
-                          </span>
+                          <span key={i} className="onboard-tag onboard-tag-mid">{s}</span>
                         ))}
                       </div>
                     </div>
                   )}
                   {summary.skills.to_improve?.length > 0 && (
                     <div className="onboard-skill-group">
-                      <span className="onboard-skill-label onboard-skill-weak">
-                        To improve
-                      </span>
+                      <span className="onboard-skill-label onboard-skill-weak">Improve</span>
                       <div className="onboard-skill-tags">
-                        {summary.skills.to_improve.map(
-                          (s: string, i: number) => (
-                            <span
-                              key={i}
-                              className="onboard-tag onboard-tag-weak"
-                            >
-                              {s}
-                            </span>
-                          )
-                        )}
+                        {summary.skills.to_improve.map((s: string, i: number) => (
+                          <span key={i} className="onboard-tag onboard-tag-weak">{s}</span>
+                        ))}
                       </div>
                     </div>
                   )}
@@ -297,12 +355,7 @@ export default function OnboardPage() {
                     {Object.entries(summary.links).map(([key, val]) => (
                       <li key={key}>
                         <strong>{key}:</strong>{" "}
-                        <a
-                          href={val as string}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="onboard-link"
-                        >
+                        <a href={val as string} target="_blank" rel="noopener noreferrer" className="onboard-link">
                           {val as string}
                         </a>
                       </li>
@@ -323,9 +376,7 @@ export default function OnboardPage() {
                     <input
                       type="file"
                       accept=".pdf,.doc,.docx,image/png,image/jpeg,image/webp"
-                      onChange={(e) =>
-                        handleFileUpload(e.target.files?.[0], "resume")
-                      }
+                      onChange={(e) => handleFileUpload(e.target.files?.[0], "resume")}
                       disabled={uploadingFile !== null}
                       hidden
                     />
@@ -337,9 +388,7 @@ export default function OnboardPage() {
                     <input
                       type="file"
                       accept=".pdf,.doc,.docx,image/png,image/jpeg,image/webp"
-                      onChange={(e) =>
-                        handleFileUpload(e.target.files?.[0], "layoff_proof")
-                      }
+                      onChange={(e) => handleFileUpload(e.target.files?.[0], "layoff_proof")}
                       disabled={uploadingFile !== null}
                       hidden
                     />
@@ -350,11 +399,7 @@ export default function OnboardPage() {
               {error && <div className="onboard-error">{error}</div>}
 
               <div className="onboard-summary-actions">
-                <button
-                  onClick={handleConfirm}
-                  disabled={confirming}
-                  className="onboard-btn-primary"
-                >
+                <button onClick={handleConfirm} disabled={confirming} className="onboard-btn-primary">
                   {confirming ? "Saving..." : "Confirm & Continue →"}
                 </button>
                 <button onClick={handleGoBack} className="onboard-btn-secondary">
@@ -376,9 +421,34 @@ export default function OnboardPage() {
         <div className="onboard-header">
           <div className="onboard-logo">
             <div className="onboard-logo-dot" />
-            <span>Layoff Rescue</span>
+            <span>Stablez</span>
           </div>
           <div className="onboard-header-label">Onboarding</div>
+        </div>
+
+        {/* Progress Bar */}
+        <div className="onboard-progress-wrap">
+          <div className="onboard-progress-top">
+            <span className="onboard-progress-label">{comfortMessage}</span>
+            <span className="onboard-progress-pct">
+              {completedTopics}/{totalTopics} topics
+            </span>
+          </div>
+          <div className="onboard-progress-track">
+            <div
+              className="onboard-progress-fill"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="onboard-flow-card">
+          <div className="onboard-flow-pill">Your journey</div>
+          <div className="onboard-flow-steps">
+            <div><span>1</span> Share your story</div>
+            <div><span>2</span> Build proof</div>
+            <div><span>3</span> Enter the network</div>
+          </div>
         </div>
 
         {/* Messages */}
@@ -391,9 +461,7 @@ export default function OnboardPage() {
               }`}
             >
               {msg.role === "ai" && (
-                <div className="onboard-msg-avatar">
-                  <div className="onboard-msg-avatar-dot" />
-                </div>
+                <div className="onboard-msg-avatar">🤖</div>
               )}
               <div
                 className={`onboard-msg-bubble ${
@@ -411,9 +479,7 @@ export default function OnboardPage() {
 
           {loading && (
             <div className="onboard-msg onboard-msg-ai">
-              <div className="onboard-msg-avatar">
-                <div className="onboard-msg-avatar-dot" />
-              </div>
+              <div className="onboard-msg-avatar">🤖</div>
               <div className="onboard-msg-bubble onboard-msg-bubble-ai">
                 <div className="onboard-typing">
                   <span />
@@ -435,7 +501,7 @@ export default function OnboardPage() {
               <textarea
                 ref={inputRef}
                 className="onboard-input"
-                placeholder="Type your response..."
+                placeholder="Type your answer..."
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
@@ -447,27 +513,18 @@ export default function OnboardPage() {
                 onClick={handleSend}
                 disabled={loading || !input.trim()}
               >
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <line x1="22" y1="2" x2="11" y2="13" />
                   <polygon points="22 2 15 22 11 13 2 9 22 2" />
                 </svg>
               </button>
             </div>
             <div className="onboard-input-actions">
-              <button onClick={() => router.push("/")} className="onboard-action-link">
+              <button onClick={handleExit} className="onboard-action-link">
                 Exit
               </button>
               <button onClick={handleRestart} className="onboard-action-link">
-                Restart
+                Start Over
               </button>
             </div>
           </div>

@@ -15,7 +15,7 @@
 - Frontend: Next.js 14 + Tailwind + shadcn/ui
 - AI: NVIDIA NIM (LLaMA 3.1 8B) for interviews
 - Voice: Deepgram (STT) + ElevenLabs (TTS)
-- Storage: Insforge Storage for resumes/docs
+- Storage: S3-compatible Storage for resumes/docs
 
 **Key Features:**
 1. **Candidate Portal**: Onboarding, AI interviews, profile, dashboard
@@ -88,5 +88,28 @@
 - Fixed: Added mobile_number to form state, load, save, and display
 - Before: Field existed in backend but wasn't editable in frontend
 - After: Users can now view and edit their mobile number
+
+---
+### Community Feature (Built by User)
+
+**New Database Tables:**
+- `communities` - Community name, slug, description, skill_tags, member_count
+- `community_posts` - Posts with content, media_urls, likes, comments
+- `community_memberships` - User memberships with roles (member/moderator/admin)
+
+**Backend (new router):**
+- `backend/app/routers/communities.py` - Full CRUD + join/leave + posts + feed
+- Added models to `backend/app/models/interview_system.py`
+- Added schemas to `backend/app/schemas/interview_system.py`
+- Registered in `main.py`
+
+**Frontend (new pages):**
+- `/candidate/feed` - Personal feed with story composer
+- `/candidate/communities` - Browse and search communities
+- `/candidate/communities/[id]` - Community detail with posts
+- Updated dashboard with links
+
+**Migration created:**
+- `backend/migrations/005_communities.sql` - Creates tables + default communities
 
 ---
